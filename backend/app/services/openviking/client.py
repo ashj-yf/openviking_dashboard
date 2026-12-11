@@ -131,6 +131,53 @@ class OVClient:
             return None
         return _unwrap_envelope(resp.json())
 
+    async def request_raw(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+    ) -> httpx.Response:
+        """与 ``request`` 同参，但返回 httpx.Response 原始对象（不剥壳、不解析）。
+
+        供二进制/流式透传场景（如 content/download）使用：复用默认头
+        （Bearer + account/user）与超时配置。错误语义与 ``request`` 一致：
+        连接级异常包 503，HTTP >= 400 抛 ``OpenVikingError``（消息只截 500 字符，
+        不含密钥）。调用方负责消费/关闭响应体。
+        """
+        url = f"{self.base_url}{path}"
+        start = time.monotonic()
+        async with httpx.AsyncClient(timeout=self.timeout, transport=_test_transport) as client:
+            try:
+                resp = await client.request(
+                    method, url, json=json, params=params, headers=self._headers()
+                )
+            except httpx.HTTPError as exc:
+                elapsed_ms = (time.monotonic() - start) * 1000
+                logger.warning(
+                    "ov_request method=%s path=%s status=503 elapsed_ms=%.1f error=%s",
+                    method,
+                    path,
+                    elapsed_ms,
+                    type(exc).__name__,
+                )
+                raise OpenVikingError(
+                    503, f"OpenViking 连接失败: {type(exc).__name__}", path
+                ) from exc
+        elapsed_ms = (time.monotonic() - start) * 1000
+        # 与 request 相同的日志纪律：只记方法/路径/状态码/耗时，禁止记 headers/body/params。
+        logger.info(
+            "ov_request method=%s path=%s status=%s elapsed_ms=%.1f",
+            method,
+            path,
+            resp.status_code,
+            elapsed_ms,
+        )
+        if resp.status_code >= 400:
+            raise OpenVikingError(resp.status_code, resp.text[:500], path)
+        return resp
+
     async def aclose(self) -> None:
         if self._client is not None:
             await self._client.aclose()

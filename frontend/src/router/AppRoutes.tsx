@@ -9,6 +9,9 @@ import { useAuth } from "@/auth/auth-context";
 import { homePathFor, type Role } from "@/auth/permissions";
 import { AppLayout } from "@/layouts/AppLayout";
 import { ChangePasswordPage } from "@/pages/ChangePasswordPage";
+// B3 追加：BRW Resources/Sessions 两页（B2 的 Skills/Search 路由由 B2 追加在先，勿重排）。
+import { ResourcesPage } from "@/pages/browse/ResourcesPage";
+import { SessionsPage } from "@/pages/browse/SessionsPage";
 import { CredentialsPage } from "@/pages/credentials/CredentialsPage";
 import { ForbiddenPage } from "@/pages/errors/ForbiddenPage";
 import { NotFoundPage } from "@/pages/errors/NotFoundPage";
@@ -16,6 +19,8 @@ import { LdapConfigPage } from "@/pages/ldap/LdapConfigPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { AuditListPage } from "@/pages/audit/AuditListPage";
 import { OverviewPage } from "@/pages/overview/OverviewPage";
+import { SearchPage } from "@/pages/browse/SearchPage";
+import { SkillsPage } from "@/pages/browse/SkillsPage";
 import { TenantDetailPage } from "@/pages/tenants/TenantDetailPage";
 import { TenantListPage } from "@/pages/tenants/TenantListPage";
 import { UserListPage } from "@/pages/users/UserListPage";
@@ -157,6 +162,13 @@ export function AppRoutes() {
                     </RequireRole>
                   }
                 />
+                {/* B3 追加：BRW 数据看板路由（全员可见；B2 的 skills/search 两行由 B2 追加在本组内）。
+                    权限枚举 browse:view 尚未落盘（B2 负责），暂不挂 RequireRole——守卫不阻塞页面，B4 收口统一补。 */}
+                <Route path="/browse/resources" element={<ResourcesPage />} />
+                <Route path="/browse/sessions" element={<SessionsPage />} />
+                {/* B2 追加：Skills/检索（全员可见，RequireAuth 内、无 RequireRole）。 */}
+                <Route path="/browse/skills" element={<SkillsPage />} />
+                <Route path="/browse/search" element={<SearchPage />} />
                 <Route path="/403" element={<ForbiddenPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>

@@ -14,6 +14,7 @@ import {
 } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { overviewApi, type ObserverAggregate, type OverviewSummary } from "@/api/overview";
 import { qk } from "@/api/query-keys";
 import { useAuth } from "@/auth/auth-context";
@@ -32,6 +33,30 @@ const COMPONENT_LABELS: Record<string, string> = {
   filesystem: "文件系统",
   lock: "锁",
 };
+
+/** BRW 数据看板快捷入口：与左侧「数据看板」菜单同路径（检索项同名「数据检索」，避免与 observer「检索」卡冲突）。 */
+const BROWSE_ENTRIES: { label: string; to: string }[] = [
+  { label: "资源浏览", to: "/browse/resources" },
+  { label: "Skills", to: "/browse/skills" },
+  { label: "会话记录", to: "/browse/sessions" },
+  { label: "数据检索", to: "/browse/search" },
+];
+
+/** KPI 区下方一排入口：总览页仅 admin/team_admin 可入，入口随页可见。 */
+function BrowseEntries() {
+  const navigate = useNavigate();
+  return (
+    <Card size="small" title="数据看板入口" style={{ marginTop: 16 }}>
+      <Space wrap>
+        {BROWSE_ENTRIES.map(({ label, to }) => (
+          <Button key={to} onClick={() => navigate(to)}>
+            {label}
+          </Button>
+        ))}
+      </Space>
+    </Card>
+  );
+}
 
 /** ov_health 字段容错读取：键可能缺失或类型漂移，缺失显「—」；latency_ms 数值补 ms 单位。 */
 function healthText(health: OverviewSummary["ov_health"], key: string): string {
@@ -114,17 +139,23 @@ function HealthCard({ summary }: { summary: OverviewSummary }) {
 function OvSummaryCard({
   summary,
   onOpenJson,
+  onOpenBrowse,
 }: {
   summary: OverviewSummary;
   onOpenJson: () => void;
+  onOpenBrowse: () => void;
 }) {
   return (
     <Card title="OV 摘要" style={{ marginTop: 16 }}>
-      {summary.ov_summary ? (
-        <Button onClick={onOpenJson}>原始 JSON</Button>
-      ) : (
-        <Typography.Text type="secondary">OV 摘要暂不可用</Typography.Text>
-      )}
+      <Space wrap>
+        {summary.ov_summary ? (
+          <Button onClick={onOpenJson}>原始 JSON</Button>
+        ) : (
+          <Typography.Text type="secondary">OV 摘要暂不可用</Typography.Text>
+        )}
+        {/* 全局 OV 数据入口：不映射到具体组件资源，统一进资源浏览页。 */}
+        <Button onClick={onOpenBrowse}>查看资源</Button>
+      </Space>
     </Card>
   );
 }
@@ -142,6 +173,7 @@ function ObserverSection({
   onRetry: () => void;
   onOpen: (key: string) => void;
 }) {
+  const navigate = useNavigate();
   return (
     <>
       <Typography.Title level={4} style={{ marginTop: 24 }}>
@@ -173,15 +205,29 @@ function ObserverSection({
                 hoverable
                 title={COMPONENT_LABELS[key] ?? key}
                 extra={
-                  entry.error ? (
-                    <Tooltip title={entry.error ?? undefined}>
-                      <Tag color="error">异常</Tag>
-                    </Tooltip>
-                  ) : entry.data ? (
-                    <Tag color="success">正常</Tag>
-                  ) : (
-                    <Tag>未知</Tag>
-                  )
+                  <Space size={4}>
+                    {entry.error ? (
+                      <Tooltip title={entry.error ?? undefined}>
+                        <Tag color="error">异常</Tag>
+                      </Tooltip>
+                    ) : entry.data ? (
+                      <Tag color="success">正常</Tag>
+                    ) : (
+                      <Tag>未知</Tag>
+                    )}
+                    {/* observer 组件属全局 OV 数据，不做组件→路径映射，统一进资源浏览页；
+                        阻止冒泡以免同时触发整卡的原始 JSON 抽屉。 */}
+                    <Button
+                      size="small"
+                      type="link"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        navigate("/browse/resources");
+                      }}
+                    >
+                      查看资源
+                    </Button>
+                  </Space>
                 }
                 onClick={() => onOpen(key)}
               >
@@ -197,6 +243,7 @@ function ObserverSection({
 
 export function OverviewPage() {
   const { me } = useAuth();
+  const navigate = useNavigate();
   // observer 仅 admin：Permission 类型无 "admin" 成员，can() 不能直判，
   // 与 F2 审计 OV Tab 同款用 role 直判；后端对 team_admin 403，enabled:false 不发起是双保险。
   const isAdmin = me?.role === "admin";
@@ -252,11 +299,13 @@ export function OverviewPage() {
       ) : summary ? (
         <>
           <KpiSection summary={summary} isAdmin={isAdmin} />
+          <BrowseEntries />
           <HealthCard summary={summary} />
           {isAdmin && (
             <OvSummaryCard
               summary={summary}
               onOpenJson={() => setSummaryJsonOpen(true)}
+              onOpenBrowse={() => navigate("/browse/resources")}
             />
           )}
         </>

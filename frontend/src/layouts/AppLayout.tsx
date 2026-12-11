@@ -2,11 +2,15 @@ import { useMemo, type ReactNode } from "react";
 import { Dropdown, Layout, Menu, Space, Typography } from "antd";
 import type { MenuProps } from "antd";
 import {
+  AppstoreOutlined,
   DashboardOutlined,
   FileTextOutlined,
+  FolderOpenOutlined,
   KeyOutlined,
   LogoutOutlined,
+  MessageOutlined,
   SafetyCertificateOutlined,
+  SearchOutlined,
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -38,13 +42,33 @@ const NAV_ITEMS: { key: string; label: string; permission: Permission; icon: Rea
   { key: "/credentials", label: "我的凭证", permission: "credentials:view", icon: <KeyOutlined /> },
 ];
 
+// B3 追加：「数据看板」分组（B2 的 Skills/Search 两项由 B2 追加进 children 首位，勿重排）。
+// 分组子项暂不挂 permission 过滤——browse:view 枚举由 B2 落盘后 B4 收口统一补。
+const BROWSE_GROUP_CHILDREN: { key: string; label: string; icon: ReactNode }[] = [
+  { key: "/browse/skills", label: "Skills", icon: <AppstoreOutlined /> },
+  { key: "/browse/search", label: "数据检索", icon: <SearchOutlined /> },
+  { key: "/browse/resources", label: "资源浏览", icon: <FolderOpenOutlined /> },
+  { key: "/browse/sessions", label: "会话记录", icon: <MessageOutlined /> },
+];
+
 export function AppLayout() {
   const { me, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const menuItems = useMemo(
-    () => NAV_ITEMS.filter((item) => can(me?.role, item.permission)),
+  const menuItems = useMemo<MenuProps["items"]>(
+    () => [
+      ...NAV_ITEMS.filter((item) => can(me?.role, item.permission)).map(
+        ({ key, label, icon }) => ({ key, label, icon }),
+      ),
+      // B3 追加：数据看板分组（type=group 不可展开折叠、始终平铺，全员可见）。
+      {
+        type: "group" as const,
+        key: "browse-group",
+        label: "数据看板",
+        children: BROWSE_GROUP_CHILDREN.map(({ key, label, icon }) => ({ key, label, icon })),
+      },
+    ],
     [me?.role],
   );
 
@@ -77,7 +101,7 @@ export function AppLayout() {
           theme="dark"
           mode="inline"
           selectedKeys={[location.pathname]}
-          items={menuItems.map(({ key, label, icon }) => ({ key, label, icon }))}
+          items={menuItems}
           onClick={({ key }) => navigate(key)}
         />
       </Sider>

@@ -1,5 +1,6 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useLocation } from "react-router-dom";
 import { renderWithProviders } from "@/test/utils";
 import { AppRoutes } from "@/router/AppRoutes";
 import { makeMe, resetAuthMock } from "@mocks/domains/auth";
@@ -14,6 +15,12 @@ import {
 } from "@mocks/domains/overview";
 
 // AppLayout 头部会渲染当前登录用户名（行内无同名文本干扰）。
+/** MemoryRouter 内的当前路径探针：用于断言总览页入口点击后的 SPA 导航。 */
+function LocationProbe() {
+  const { pathname, search } = useLocation();
+  return <div data-testid="location">{`${pathname}${search}`}</div>;
+}
+
 function renderAt(role: "admin" | "team_admin") {
   localStorage.setItem("ov-dashboard-token", `jwt-${role}`);
   resetAuthMock(
@@ -22,7 +29,13 @@ function renderAt(role: "admin" | "team_admin") {
       : makeMe({ id: 5, username: "boss", role: "team_admin", tenant_id: 1 }),
   );
   resetHealthMock();
-  return renderWithProviders(<AppRoutes />, { route: "/overview" });
+  return renderWithProviders(
+    <>
+      <AppRoutes />
+      <LocationProbe />
+    </>,
+    { route: "/overview" },
+  );
 }
 
 const renderAdminAt = () => renderAt("admin");
@@ -70,7 +83,8 @@ describe("OverviewPage", () => {
     expect(screen.getByText("v9.9.9")).toBeInTheDocument();
     expect(screen.getByText("88 ms")).toBeInTheDocument();
 
-    // 七组件卡：中文名 + 原始 key，全部「正常」
+    // 七组件卡：中文名 + 原始 key，全部「正常」。
+    // 侧边栏「数据检索」菜单已与 observer「检索」卡名解耦（B4 更名），恢复严格断言。
     for (const label of ["队列", "模型", "检索", "系统", "VikingDB", "文件系统", "锁"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
@@ -194,5 +208,55 @@ describe("OverviewPage", () => {
     });
     expect(requestCountOf("/overview/summary")).toBe(2);
     expect(requestCountOf("/overview/observer")).toBe(2);
+  });
+});
+
+describe("OverviewPage · BRW 数据看板入口（B4 集成）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetOverviewMock();
+  });
+
+  it.each([
+    ["资源浏览", "/browse/resources"],
+    ["Skills", "/browse/skills"],
+    ["会话记录", "/browse/sessions"],
+    ["数据检索", "/browse/search"],
+  ])("admin 快捷入口「%s」SPA 跳转到 %s", async (label, path) => {
+    renderAdminAt();
+
+    expect(await screen.findByText("数据看板入口")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: label }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(path),
+    );
+  });
+
+  it("observer 七卡与 OV 摘要卡各带「查看资源」入口，点击跳转资源浏览页且不打开 JSON 抽屉", async () => {
+    renderAdminAt();
+
+    // OV 摘要卡 1 + observer 七卡 7。
+    const viewButtons = await screen.findAllByRole("button", { name: "查看资源" });
+    expect(viewButtons).toHaveLength(8);
+
+    fireEvent.click(viewButtons[viewButtons.length - 1]);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/browse/resources"),
+    );
+    // 阻止冒泡生效：点击入口不触发整卡的「原始 JSON」抽屉。
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("team_admin 可见四个快捷入口，但不渲染 observer/OV 摘要「查看资源」入口", async () => {
+    renderTeamAdminAt();
+
+    expect(await screen.findByText("数据看板入口")).toBeInTheDocument();
+    for (const label of ["资源浏览", "Skills", "会话记录", "数据检索"]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+    // 无 observer 聚合区与 OV 摘要卡 → 无「查看资源」按钮。
+    expect(screen.queryByRole("button", { name: "查看资源" })).toBeNull();
   });
 });

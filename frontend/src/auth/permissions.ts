@@ -6,7 +6,8 @@ export type Permission =
   | "credentials:view"
   | "ldap:manage"
   | "audit:view"
-  | "overview:view";
+  | "overview:view"
+  | "browse:view";
 
 export function homePathFor(role: string | undefined): string {
   if (role === "admin") return "/tenants";
@@ -30,5 +31,8 @@ export function can(role: string | undefined, permission: Permission): boolean {
     case "overview:view":
       // 总览看板：admin 全量；team_admin 收窄版（本团队视角）。
       return role === "admin" || role === "team_admin";
+    case "browse:view":
+      // 数据看板（BRW）：用户自助看板，登录态三角色全可见（代看越权由后端 403 兜底）。
+      return role === "admin" || role === "team_admin" || role === "user";
   }
 }
