@@ -46,6 +46,19 @@ export interface BrowseSessionRow {
   [key: string]: unknown;
 }
 
+/** 真机 v0.5.5 会话行形状（2026-12-11 抓包）：session_id/uri/is_dir/mod_time。 */
+export function makeRealSessionRow(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    session_id: "sess-real-1",
+    uri: "viking://user/alice/sessions/sess-real-1",
+    is_dir: false,
+    mod_time: "2026-12-11T08:29:17.000Z",
+    ...overrides,
+  };
+}
+
 export function makeSessionRow(overrides: Partial<BrowseSessionRow> = {}): BrowseSessionRow {
   return {
     id: "sess-1",
@@ -91,7 +104,7 @@ let fsError: { status: number; body: unknown } | null = null;
 let sessionsPayload: BrowseSessionRow[];
 let sessionDetailPayload: Record<string, unknown>;
 let sessionContextPayload: Record<string, unknown>;
-let toolResultsPayload: unknown[];
+let toolResultsPayload: unknown;
 let sessionsError: { status: number; body: unknown } | null = null;
 let downloadError: { status: number; body: unknown } | null = null;
 // F3（B3 评审）：context / tool-results 独立错误注入，用于区分「失败」与「空」。
@@ -139,6 +152,21 @@ export function resetBrowseMock(
   contextError = null;
   toolResultsError = null;
   captured.length = 0;
+}
+
+/** 覆盖会话详情响应体（真机元数据形态）。 */
+export function setSessionDetailPayload(payload: Record<string, unknown>): void {
+  sessionDetailPayload = payload;
+}
+
+/** 覆盖会话 context 响应体（真机消息在 messages[].parts[].text）。 */
+export function setSessionContextPayload(payload: Record<string, unknown>): void {
+  sessionContextPayload = payload;
+}
+
+/** 覆盖 tool-results 响应体（真机 {tool_results:[...]} 包装）。 */
+export function setToolResultsPayload(payload: unknown): void {
+  toolResultsPayload = payload;
 }
 
 /** 注入 fs/sessions 列表级错误（须在 resetBrowseMock 之后调用）。 */
@@ -429,7 +457,7 @@ export const browseHandlers: HttpHandler[] = [
     if (sessionsError) {
       return HttpResponse.json(sessionsError.body as JsonValue, { status: sessionsError.status });
     }
-    return HttpResponse.json(toolResultsPayload);
+    return HttpResponse.json(toolResultsPayload as JsonValue);
   }),
 
   // --- skills/search（B2 区块）；/skills/{name} 是 /skills 的更长路径，放最前避免先命中列表（同 audit.ts /ov 先例） ---

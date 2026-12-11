@@ -301,6 +301,30 @@ describe("SearchPage", () => {
     });
   });
 
+  // 终审 low（R2）：提交后切换代看视角，检索自动以新视角重发（queryFn 读当前 asUserId）。
+  it("提交后切换代看视角：检索自动重发并携带新 as_user_id", async () => {
+    renderAt("admin");
+    await screen.findByRole("button", { name: /^检\s*索$/ });
+    fireEvent.change(screen.getByPlaceholderText("输入检索内容"), {
+      target: { value: "记忆" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^检\s*索$/ }));
+    await waitFor(() => {
+      const first = getSkillsSearchRequests("POST").find((r) => r.url.includes("/search/find"));
+      expect(first).toBeDefined();
+      expect(first!.url).not.toContain("as_user_id");
+    });
+
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(await screen.findByText("alice (alice)"));
+
+    await waitFor(() => {
+      const calls = getSkillsSearchRequests("POST").filter((r) => r.url.includes("/search/find"));
+      expect(calls.length).toBeGreaterThanOrEqual(2);
+      expect(calls.at(-1)!.url).toContain("as_user_id=3");
+    });
+  });
+
   it("检索失败（OV 403）时 Alert 展示错误原文而非空结果假成功", async () => {
     setFindError(403, { detail: "普通用户仅可查看本人数据", ov_status: 403 });
     renderAt("user");

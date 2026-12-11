@@ -145,6 +145,16 @@ describe("ResourcesPage", () => {
     expect(await screen.findByText(/联系管理员重签/)).toBeInTheDocument();
   });
 
+  // 终审 low（R4）：download 错误仅有 ov_status 时按兜底文案展示。
+  it("下载错误仅 {ov_status}：展示 OV 状态兜底文案", async () => {
+    const user = userEvent.setup();
+    setBrowseDownloadError(502, { ov_status: 502 });
+    renderBrowse();
+    expect((await screen.findAllByText("readme.md")).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: /下载/ }));
+    expect(await screen.findByText(/下载失败（OV 502）/)).toBeInTheDocument();
+  });
+
   it("OV 错误降级：fs 请求失败呈错并可重试", async () => {
     setBrowseError(500, { detail: "OV upstream error", ov_status: "OV_INTERNAL" });
     renderBrowse();
@@ -304,6 +314,29 @@ describe("ResourcesPage 全局根与个人空间", () => {
     const rows = screen.getAllByRole("row");
     expect(rows.length).toBeGreaterThan(1);
     expect(document.body.textContent).not.toMatch(/—\s*$/);
+  });
+
+  // 终审 low：真机 fs/tree 为扁平数组（has_more 契约），需组装为嵌套树并显示截断提示。
+  it("扁平数组 tree + has_more：按 uri 父路径组装嵌套树并提示截断", async () => {
+    resetBrowseMock({
+      tree: [
+        { uri: "viking://", isDir: true, rel_path: "", size: 0, modTime: null },
+        { uri: "viking://agent", isDir: true, rel_path: "agent", size: 0, modTime: null },
+        { uri: "viking://agent/endpoints", isDir: true, rel_path: "agent/endpoints", size: 0, modTime: null },
+      ] as unknown as never,
+      ls: [],
+    });
+    renderBrowse();
+    const tree = await screen.findByTestId("fs-tree");
+    expect((await screen.findAllByText("agent")).length).toBeGreaterThan(0);
+    // 嵌套：endpoints 的按钮位于 agent 节点的子 ul 内（父 li 含子 ul）。
+    const agentButton = [...tree.querySelectorAll("button")].find((b) => b.textContent === "agent");
+    expect(agentButton).toBeTruthy();
+    const endpointsButton = [...tree.querySelectorAll("button")].find(
+      (b) => b.textContent === "endpoints",
+    );
+    expect(endpointsButton).toBeTruthy();
+    expect(agentButton!.closest("li")!.contains(endpointsButton!)).toBe(true);
   });
 
   // F2（B3 评审）：同页 query 变化（SearchPage 跳转命中已挂载页）需生效。

@@ -6,7 +6,7 @@ import { authExpired } from "@/api/client";
 import type { Me } from "@/api/auth";
 import { qk } from "@/api/query-keys";
 import { useAuth } from "@/auth/auth-context";
-import { homePathFor, type Role } from "@/auth/permissions";
+import { can, homePathFor, type Permission, type Role } from "@/auth/permissions";
 import { AppLayout } from "@/layouts/AppLayout";
 import { ChangePasswordPage } from "@/pages/ChangePasswordPage";
 // B3 追加：BRW Resources/Sessions 两页（B2 的 Skills/Search 路由由 B2 追加在先，勿重排）。
@@ -56,6 +56,13 @@ function RequireAuth() {
   // 引导未决不在此拦截——/change-password 必须立即可达，应用区由 BootstrapGate 等待。
   if (!me && !isLoading) return <Navigate to="/login" replace />;
   return <Outlet />;
+}
+
+/** 权限门禁（BRW）：permission 枚举 → can() 判定，越权跳 403。 */
+function RequirePermission({ permission, children }: { permission: Permission; children: ReactNode }) {
+  const { me } = useAuth();
+  if (!me) return null;
+  return can(me.role, permission) ? <>{children}</> : <Navigate to="/403" replace />;
 }
 
 export function RequireRole({ allow, children }: { allow: Role | Role[]; children: ReactNode }) {
@@ -162,13 +169,39 @@ export function AppRoutes() {
                     </RequireRole>
                   }
                 />
-                {/* B3 追加：BRW 数据看板路由（全员可见；B2 的 skills/search 两行由 B2 追加在本组内）。
-                    权限枚举 browse:view 尚未落盘（B2 负责），暂不挂 RequireRole——守卫不阻塞页面，B4 收口统一补。 */}
-                <Route path="/browse/resources" element={<ResourcesPage />} />
-                <Route path="/browse/sessions" element={<SessionsPage />} />
-                {/* B2 追加：Skills/检索（全员可见，RequireAuth 内、无 RequireRole）。 */}
-                <Route path="/browse/skills" element={<SkillsPage />} />
-                <Route path="/browse/search" element={<SearchPage />} />
+                {/* BRW 数据看板路由：browse:view 权限门禁（三角色全可见，未登录由 RequireAuth 拦截）。 */}
+                <Route
+                  path="/browse/resources"
+                  element={
+                    <RequirePermission permission="browse:view">
+                      <ResourcesPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/browse/sessions"
+                  element={
+                    <RequirePermission permission="browse:view">
+                      <SessionsPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/browse/skills"
+                  element={
+                    <RequirePermission permission="browse:view">
+                      <SkillsPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/browse/search"
+                  element={
+                    <RequirePermission permission="browse:view">
+                      <SearchPage />
+                    </RequirePermission>
+                  }
+                />
                 <Route path="/403" element={<ForbiddenPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>

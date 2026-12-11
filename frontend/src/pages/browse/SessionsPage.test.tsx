@@ -5,11 +5,15 @@ import { makeMe, resetAuthMock } from "@mocks/domains/auth";
 import { resetHealthMock } from "@mocks/domains/health";
 import {
   getBrowseRequests,
+  makeRealSessionRow,
   makeSessionRow,
   resetBrowseMock,
   setBrowseContextError,
   setBrowseSessionsError,
+  setSessionContextPayload,
+  setSessionDetailPayload,
   setBrowseToolResultsError,
+  setToolResultsPayload,
 } from "@mocks/domains/browse";
 import { resetUsersMock } from "@mocks/domains/users";
 import { AppRoutes } from "@/router/AppRoutes";
@@ -134,6 +138,87 @@ describe("SessionsPage", () => {
       await screen.findByText(/tool results upstream error/, undefined, { timeout: 8000 }),
     ).toBeInTheDocument();
     expect(screen.queryByText("无工具结果")).not.toBeInTheDocument();
+  });
+
+  // H1（终审）：真机 v0.5.5 会话行形状 session_id/uri/is_dir/mod_time（2026-12-11 抓包）。
+  it("真机形状会话行：session_id/uri 渲染、行点击按 session_id 打开详情", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("ov-dashboard-token", "jwt-admin");
+    resetAuthMock(makeMe({ role: "admin", tenant_id: 1 }));
+    resetHealthMock();
+    resetUsersMock();
+    resetBrowseMock({ sessions: [makeRealSessionRow() as never] });
+    renderWithProviders(<AppRoutes />, { route: "/browse/sessions" });
+
+    // uri 尾段作为标题，mod_time 作为时间列。
+    expect(await screen.findByText("sess-real-1")).toBeInTheDocument();
+    await user.click(screen.getByText("sess-real-1"));
+    expect(await screen.findByText("你好，有什么可以帮你？")).toBeInTheDocument();
+    // 详情请求使用 session_id。
+    const urls = getBrowseRequests().map((r) => r.url);
+    expect(urls.some((u) => u.includes("/sessions/sess-real-1"))).toBe(true);
+  });
+
+  // H1（终审）：真机详情只含元数据，消息在 context.messages[].parts[].text。
+  it("真机形状消息：详情无 messages 时时间线从 context.parts[].text 组装", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("ov-dashboard-token", "jwt-admin");
+    resetAuthMock(makeMe({ role: "admin", tenant_id: 1 }));
+    resetHealthMock();
+    resetUsersMock();
+    resetBrowseMock({ sessions: [makeRealSessionRow() as never] });
+    setSessionDetailPayload({
+      session_id: "sess-real-1",
+      uri: "viking://user/alice/sessions/sess-real-1",
+      message_count: 2,
+    });
+    setSessionContextPayload({
+      uri: "viking://user/alice/sessions/sess-real-1/context",
+      messages: [
+        {
+          role: "user",
+          created_at: "2026-12-11T08:00:00Z",
+          parts: [{ type: "text", text: "真机问题" }],
+        },
+        {
+          role: "assistant",
+          created_at: "2026-12-11T08:00:05Z",
+          parts: [{ type: "text", text: "真机回答" }],
+        },
+      ],
+    });
+    renderWithProviders(<AppRoutes />, { route: "/browse/sessions" });
+
+    await user.click(await screen.findByText("sess-real-1"));
+    expect(await screen.findByText("真机问题")).toBeInTheDocument();
+    expect(screen.getByText("真机回答")).toBeInTheDocument();
+  });
+
+  // H1（终审）：tool-results 真机为 {tool_results:[...]} 包装。
+  it("真机形状 tool-results：{tool_results:[...]} 包装解包渲染、非「无工具结果」", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("ov-dashboard-token", "jwt-admin");
+    resetAuthMock(makeMe({ role: "admin", tenant_id: 1 }));
+    resetHealthMock();
+    resetUsersMock();
+    resetBrowseMock({ sessions: [makeRealSessionRow() as never] });
+    setToolResultsPayload({
+      tool_results: [
+        { tool_name: "search", status: "ok", result: "匹配 3 条" },
+        { tool_name: "glob", status: "ok", result: "文件 2 个" },
+      ],
+    });
+    renderWithProviders(<AppRoutes />, { route: "/browse/sessions" });
+
+    await user.click(await screen.findByText("sess-real-1"));
+    await screen.findByText("你好，有什么可以帮你？");
+    await user.click(screen.getByText(/工具结果/));
+    // 外层展开后两条目可见（条目正文在二级折叠内，再点开第一条断言）。
+    expect(await screen.findByText("结果 #1")).toBeInTheDocument();
+    expect(screen.getByText("结果 #2")).toBeInTheDocument();
+    expect(screen.queryByText("无工具结果")).not.toBeInTheDocument();
+    await user.click(screen.getByText("结果 #1"));
+    expect(await screen.findByText(/匹配 3 条/)).toBeInTheDocument();
   });
 
   it("OV 错误降级：列表失败呈错", async () => {

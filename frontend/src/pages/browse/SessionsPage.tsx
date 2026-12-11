@@ -15,32 +15,72 @@ import { fmtDateTime } from "@/utils/datetime";
 // messages 端点仅 POST 写不接，Q10 拍板）；context 区与 tool-results 默认折叠。
 // 代看视角条复用 B2 的 AsUserBar——B2 尚未落盘，联调在 B4 收口。
 
+/** 真机 v0.5.5 会话主键：session_id 优先，id 回退（2026-12-11 抓包）。 */
+function sessionIdOf(session: BrowseSession): string | null {
+  for (const key of ["session_id", "id"]) {
+    const value = session[key];
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return null;
+}
+
+/** 真机会话标题：title 缺失时取 uri 尾段，再回退主键。 */
 function sessionTitle(session: BrowseSession): string {
   if (typeof session.title === "string" && session.title.length > 0) return session.title;
-  if (typeof session.id === "string" && session.id.length > 0) return session.id;
-  return "(未命名会话)";
+  if (typeof session.uri === "string" && session.uri.length > 0) {
+    const tail = session.uri.split("/").filter(Boolean).pop();
+    if (tail) return tail;
+  }
+  const id = sessionIdOf(session);
+  return id ?? "(未命名会话)";
 }
 
 function sessionTime(session: BrowseSession): string {
-  return fmtDateTime((session.updated_at ?? session.created_at) ?? null);
+  const value = session.updated_at ?? session.mod_time ?? session.created_at;
+  return fmtDateTime((value as string | null | undefined) ?? null);
 }
 
-function detailMessages(detail: BrowseSessionDetail | undefined): Array<{
-  role: string;
-  content: string;
-  created_at: string | null;
-  index: number;
-}> {
-  const messages = detail?.messages;
-  if (!Array.isArray(messages)) return [];
+/** 单条消息正文：content 字符串优先；真机形态为 parts[].text（2026-12-11 抓包）。 */
+function messageText(message: Record<string, unknown>): string {
+  if (typeof message.content === "string" && message.content.length > 0) {
+    return message.content;
+  }
+  const parts = message.parts;
+  if (Array.isArray(parts)) {
+    const texts = parts
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object") {
+          const value = (part as Record<string, unknown>)["text"];
+          return typeof value === "string" ? value : "";
+        }
+        return "";
+      })
+      .filter((text) => text.length > 0);
+    if (texts.length > 0) return texts.join("\n");
+  }
+  return JSON.stringify(message, null, 2);
+}
+
+/**
+ * 时间线消息来源（真机 v0.5.5 契约差异，2026-12-11 终端复核）：
+ * ``GET /sessions/{id}`` 只返回元数据（message_count 等），消息在
+ * ``GET /sessions/{id}/context`` 的 ``messages[].parts[].text``；detail.messages 兼容保留。
+ */
+function detailMessages(
+  detail: BrowseSessionDetail | undefined,
+  context: Record<string, unknown> | undefined,
+): Array<{ role: string; content: string; created_at: string | null; index: number }> {
+  const detailMessages_ = Array.isArray(detail?.messages) ? detail.messages : [];
+  const contextMessages = Array.isArray(context?.messages)
+    ? (context.messages as Array<Record<string, unknown>>)
+    : [];
+  const messages: Array<Record<string, unknown>> = [...detailMessages_, ...contextMessages];
+  if (messages.length === 0) return [];
   return messages.map((message, index) => ({
     role: typeof message.role === "string" ? message.role : "unknown",
-    content:
-      typeof message.content === "string"
-        ? message.content
-        : JSON.stringify(message, null, 2),
-    created_at:
-      typeof message.created_at === "string" ? message.created_at : null,
+    content: messageText(message),
+    created_at: typeof message.created_at === "string" ? message.created_at : null,
     // index 仅用于稳定 key，避免 role/time 全同导致 React key 冲突。
     index,
   }));
@@ -61,6 +101,19 @@ function toolResultLabel(item: Record<string, unknown>, index: number): string {
     if (typeof value === "string" && value.length > 0) return value;
   }
   return `结果 #${index + 1}`;
+}
+
+/** tool-results 真机形状：{tool_results:[...]} 包装；数组形态兼容（2026-12-11 抓包）。 */
+function extractToolResults(data: unknown): Record<string, unknown>[] {
+  if (Array.isArray(data)) return data as Record<string, unknown>[];
+  if (data && typeof data === "object") {
+    const wrapped = data as Record<string, unknown>;
+    for (const key of ["tool_results", "results", "items"]) {
+      const value = wrapped[key];
+      if (Array.isArray(value)) return value as Record<string, unknown>[];
+    }
+  }
+  return [];
 }
 
 function contextText(context: Record<string, unknown> | undefined): string {
@@ -108,15 +161,15 @@ export function SessionsPage() {
   });
 
   const rows: BrowseSession[] = Array.isArray(listQuery.data) ? listQuery.data : [];
-  const messages = detailMessages(detailQuery.data);
-  const toolResults = Array.isArray(toolResultsQuery.data) ? toolResultsQuery.data : [];
+  const messages = detailMessages(detailQuery.data, contextQuery.data);
+  const toolResults = extractToolResults(toolResultsQuery.data);
 
   const columns: ColumnsType<BrowseSession> = [
     {
       title: "名称",
       key: "title",
       render: (_, session) => (
-        <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setSelectedId(session.id ?? null)}>
+        <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setSelectedId(sessionIdOf(session))}>
           {sessionTitle(session)}
         </Button>
       ),
@@ -154,14 +207,14 @@ export function SessionsPage() {
         />
       )}
       <Table
-        rowKey={(session) => (typeof session.id === "string" ? session.id : sessionTitle(session))}
+        rowKey={(session) => sessionIdOf(session) ?? sessionTitle(session)}
         loading={listQuery.isLoading}
         columns={columns}
         dataSource={rows}
         pagination={false}
         locale={{ emptyText: "暂无会话" }}
         onRow={(session) => ({
-          onClick: () => setSelectedId(typeof session.id === "string" ? session.id : null),
+          onClick: () => setSelectedId(sessionIdOf(session)),
           style: { cursor: "pointer" },
         })}
       />

@@ -27,13 +27,19 @@ export interface BrowseFsNode {
   [key: string]: unknown;
 }
 
-/** 会话列表行宽形状。 */
+/** 会话列表行宽形状。真机 v0.5.5：session_id/uri/is_dir/mod_time（2026-12-11 抓包）。 */
 export interface BrowseSession {
   id?: string;
+  /** 真机 v0.5.5 主键字段（id 缺失时回退）。 */
+  session_id?: string;
+  /** 真机会话 uri（形如 viking://user/x/sessions/<id>）。 */
+  uri?: string;
   title?: string | null;
   status?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  /** 真机更新时间字段（updated_at 缺失时回退）。 */
+  mod_time?: string | null;
   [key: string]: unknown;
 }
 
@@ -86,8 +92,9 @@ export const browseApi = {
   contentRead(
     uri: string,
     opts?: BrowseViewOpts & { offset?: number; limit?: number; raw?: boolean },
-  ): Promise<Record<string, unknown>> {
-    return apiRequest<Record<string, unknown>>("GET", "/browse/content/read", {
+  ): Promise<unknown> {
+    // 真机 v0.5.5：result 为裸字符串（文本内容）；亦兼容对象包装，调用方自行容错。
+    return apiRequest<unknown>("GET", "/browse/content/read", {
       query: withView(
         {
           uri,

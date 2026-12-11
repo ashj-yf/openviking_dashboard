@@ -99,6 +99,66 @@ function toTreeItems(nodes: BrowseFsNode[] | undefined): TreeItem[] {
   }));
 }
 
+/** content/read 响应容错取文本：裸字符串 / {content} / {text} / 其他 JSON。 */
+function previewTextOf(payload: unknown): string {
+  if (typeof payload === "string") return payload;
+  if (payload && typeof payload === "object") {
+    for (const key of ["content", "text", "data"]) {
+      const value = (payload as Record<string, unknown>)[key];
+      if (typeof value === "string") return value;
+    }
+  }
+  return JSON.stringify(payload, null, 2);
+}
+
+/** fs/tree 响应容错：数组（真机 v0.5.5 扁平列表）或 {nodes|tree|items|root, has_more} 包装。 */
+function normalizeTreePayload(data: unknown): { nodes: BrowseFsNode[]; hasMore: boolean } {
+  if (Array.isArray(data)) return { nodes: data as BrowseFsNode[], hasMore: false };
+  if (data && typeof data === "object") {
+    const wrapped = data as Record<string, unknown>;
+    const hasMore = wrapped.has_more === true || wrapped.hasMore === true;
+    for (const key of ["nodes", "tree", "items", "children"]) {
+      const value = wrapped[key];
+      if (Array.isArray(value)) return { nodes: value as BrowseFsNode[], hasMore };
+    }
+    for (const key of ["root", "node"]) {
+      const value = wrapped[key];
+      if (value && typeof value === "object") {
+        return { nodes: [value as BrowseFsNode], hasMore };
+      }
+    }
+    return { nodes: [data as BrowseFsNode], hasMore };
+  }
+  return { nodes: [], hasMore: false };
+}
+
+/**
+ * 真机 v0.5.5 fs/tree 返回**扁平**节点数组（2026-12-11 抓包，level_limit 内逐层平铺）：
+ * 按 uri 父路径把扁平节点组装成嵌套树，保证左侧树呈现层级；已带 children 的结构原样保留。
+ */
+function buildNestedTree(nodes: BrowseFsNode[]): BrowseFsNode[] {
+  if (nodes.some((node) => Array.isArray(node.children) && node.children.length > 0)) {
+    return nodes;
+  }
+  const byUri = new Map<string, BrowseFsNode>();
+  for (const node of nodes) {
+    const uri = nodeUri(node).replace(/\/+$/, "");
+    if (!uri) continue;
+    byUri.set(uri, { ...node, children: [] });
+  }
+  const roots: BrowseFsNode[] = [];
+  for (const node of byUri.values()) {
+    const uri = nodeUri(node).replace(/\/+$/, "");
+    const parent = byUri.get(uri.slice(0, uri.lastIndexOf("/")));
+    if (parent && parent !== node) {
+      (parent.children as BrowseFsNode[]).push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+  return roots;
+}
+
 function formatSize(size: unknown): string {
   if (typeof size !== "number" || Number.isNaN(size)) return "—";
   if (size < 1024) return `${size} B`;
@@ -151,9 +211,13 @@ export function ResourcesPage() {
     !insidePersonalSpace &&
     (shouldHideUri(nodeUri(node)) || shouldHideUri(nodeLabel(node)));
 
+  const treePayload = useMemo(
+    () => normalizeTreePayload(treeQuery.data),
+    [treeQuery.data],
+  );
+
   const treeItems = useMemo<TreeItem[]>(() => {
-    const data = treeQuery.data;
-    if (!data || typeof data !== "object") return [];
+    const { nodes } = treePayload;
     // 需求变更：根层过滤 viking://user/ 子树（树节点递归同一判定）。
     const filterHidden = (nodes: BrowseFsNode[]): BrowseFsNode[] =>
       nodes
@@ -164,23 +228,8 @@ export function ResourcesPage() {
             ? filterHidden(node.children)
             : node.children,
         }));
-    // fsTree 返回单根节点对象；OV 若返回数组/包装（{tree|root}）同样容错。
-    let roots: BrowseFsNode[];
-    if (Array.isArray(data)) {
-      roots = data;
-    } else {
-      const wrapped = data as Record<string, unknown>;
-      roots = [];
-      for (const key of ["tree", "root", "node"]) {
-        if (wrapped[key] && typeof wrapped[key] === "object") {
-          roots = [wrapped[key] as BrowseFsNode];
-          break;
-        }
-      }
-      if (roots.length === 0) roots = [data as BrowseFsNode];
-    }
-    return toTreeItems(filterHidden(roots));
-  }, [treeQuery.data, insidePersonalSpace]);
+    return toTreeItems(filterHidden(buildNestedTree(nodes)));
+  }, [treePayload, insidePersonalSpace]);
 
   const rows = useMemo<BrowseFsNode[]>(() => {
     const data = lsQuery.data;
@@ -220,10 +269,9 @@ export function ResourcesPage() {
     setPreviewText(null);
     try {
       const payload = await browseApi.contentRead(nodeUri(node), viewOpts);
-      const content =
-        typeof (payload as { content?: unknown }).content === "string"
-          ? (payload as { content: string }).content
-          : JSON.stringify(payload, null, 2);
+      // 真机 v0.5.5（2026-12-11 抓包）：content/read 的 result 是裸字符串；
+      // 兼容 {content}/{text} 包装，其余兜底 JSON 展示。
+      const content = previewTextOf(payload);
       setPreviewText(content);
     } catch (error) {
       setPreviewError(error instanceof Error ? error.message : String(error));
@@ -350,11 +398,18 @@ export function ResourcesPage() {
           {treeQuery.isLoading ? (
             <Spin />
           ) : (
-            <TreeNav
-              items={treeItems}
-              currentUri={currentUri}
-              onSelect={(uri) => navigate(uri)}
-            />
+            <>
+              <TreeNav
+                items={treeItems}
+                currentUri={currentUri}
+                onSelect={(uri) => navigate(uri)}
+              />
+              {treePayload.hasMore && (
+                <Typography.Text type="secondary" data-testid="tree-truncated">
+                  节点过多，已截断（has_more）
+                </Typography.Text>
+              )}
+            </>
           )}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>

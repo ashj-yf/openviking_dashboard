@@ -95,6 +95,38 @@ describe("SkillsPage", () => {
     expect(detailReq.searchParams.get("include_content")).toBe("true");
   });
 
+  // 终审 low（R1）：切回「本人视角」后列表重查且不再携带 as_user_id。
+  it("切回本人视角：列表重查且请求不含 as_user_id", async () => {
+    resetSkillsSearchMock([makeBrowseSkill({ name: "openviking-memory" })]);
+    const view = renderAt("admin");
+    expect(await screen.findByText("openviking-memory")).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(await screen.findByText("alice (alice)"));
+    await waitFor(() =>
+      expect(getSkillsSearchRequests("GET").some((r) => r.url.includes("as_user_id=3"))).toBe(true),
+    );
+
+    const listCountWithPerspective = getSkillsSearchRequests("GET").filter(
+      (r) => new URL(r.url).pathname === "/api/v1/browse/skills",
+    ).length;
+    // 清空代看选择 → 回到本人视角（antd Select allowClear 的清除图标在 DOM 中为 .ant-select-clear）。
+    const clearIcon = view.container.querySelector(".ant-select-clear") as HTMLElement | null;
+    expect(clearIcon).not.toBeNull();
+    // rc-select 清除图标以 mousedown 阻止失焦、click 触发 onClear。
+    fireEvent.mouseDown(clearIcon!);
+    fireEvent.click(clearIcon!);
+    // 本人视角缓存命中：代看警示条消失，且不再发出携带旧 as_user_id 的列表请求。
+    await waitFor(() => expect(screen.queryByText(/代看模式/)).toBeNull());
+    const listReqs = getSkillsSearchRequests("GET").filter(
+      (r) => new URL(r.url).pathname === "/api/v1/browse/skills",
+    );
+    // 切回本人后确实重新查询（视角入 key），且最后一次请求不再携带 as_user_id。
+    expect(listReqs.length).toBeGreaterThan(listCountWithPerspective);
+    expect(listReqs.at(-1)!.url).not.toContain("as_user_id");
+    expect(listReqs.filter((r) => r.url.includes("as_user_id"))).toHaveLength(1);
+  });
+
   it("详情请求失败（OV 409 OV_KEY_MISSING）时 Drawer 内错误降级展示 detail 文案", async () => {
     resetSkillsSearchMock([makeBrowseSkill({ name: "openviking-memory" })]);
     setSkillDetailError(409, {

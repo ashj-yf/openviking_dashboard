@@ -61,13 +61,21 @@ export function AppLayout() {
       ...NAV_ITEMS.filter((item) => can(me?.role, item.permission)).map(
         ({ key, label, icon }) => ({ key, label, icon }),
       ),
-      // B3 追加：数据看板分组（type=group 不可展开折叠、始终平铺，全员可见）。
-      {
-        type: "group" as const,
-        key: "browse-group",
-        label: "数据看板",
-        children: BROWSE_GROUP_CHILDREN.map(({ key, label, icon }) => ({ key, label, icon })),
-      },
+      // 数据看板分组（type=group 不可展开折叠、始终平铺）：browse:view 权限过滤。
+      ...(can(me?.role, "browse:view")
+        ? [
+            {
+              type: "group" as const,
+              key: "browse-group",
+              label: "数据看板",
+              children: BROWSE_GROUP_CHILDREN.map(({ key, label, icon }) => ({
+                key,
+                label,
+                icon,
+              })),
+            },
+          ]
+        : []),
     ],
     [me?.role],
   );

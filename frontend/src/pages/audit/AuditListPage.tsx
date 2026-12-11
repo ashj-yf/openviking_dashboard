@@ -40,6 +40,8 @@ const ACTION_OPTIONS = [
   { value: "user.", label: "user." },
   { value: "key.", label: "key." },
   { value: "ldap.", label: "ldap." },
+  // BRW 批次新增：代看审计（browse.impersonate）。
+  { value: "browse.", label: "browse." },
 ];
 
 /** JsonDrawer 同款 pre 样式：本地 detail 与 OV 原始 JSON 共用。 */
