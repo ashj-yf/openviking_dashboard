@@ -1,0 +1,163 @@
+/* ============================================================================
+ * Components — 组件相关样式
+ * 文档内图片、代码块、Medium-Zoom 覆盖层
+ * ============================================================================ */
+
+/* 文档内图片(可点击放大,排除徽章/logo) */
+.vp-doc img:not(.logo):not([alt*="badge"]):not([alt*="Badge"]):not([alt*="Stars"]):not([alt*="License"]):not([alt*="Python"]):not([alt*="NodeJS"]):not([alt*="MySQL"]):not([alt*="Redis"]) {
+  cursor: zoom-in;
+  transition: opacity 0.3s ease;
+  border-radius: var(--vp-radius-md);
+}
+
+.vp-doc img:not(.logo):not([alt*="badge"]):not([alt*="Badge"]):not([alt*="Stars"]):not([alt*="License"]):not([alt*="Python"]):not([alt*="NodeJS"]):not([alt*="MySQL"]):not([alt*="Redis"]):hover {
+  opacity: 0.9;
+}
+
+/* Medium-Zoom 覆盖层 */
+.dark .medium-zoom-overlay {
+  z-index: 999;
+  background: rgba(0, 0, 0, 0.88) !important;
+  backdrop-filter: blur(10px);
+}
+
+.medium-zoom-image {
+  z-index: 1000;
+  border-radius: var(--vp-radius-sm);
+}
+
+/* 代码块增强 */
+.dark :deep(.vp-doc div[class*='language-']) {
+  border-radius: var(--vp-radius-md);
+  border: 1px solid rgba(79, 107, 255, 0.1);
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.4);
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.dark :deep(.vp-doc div[class*='language-']:hover) {
+  border-color: rgba(79, 107, 255, 0.2);
+  box-shadow: 0 4px 40px rgba(79, 107, 255, 0.08);
+}
+
+/* ============================================================================
+ * Hero 区域品牌色加强
+ * 克制的径向渐变光晕,让品牌色(紫/靛)聚焦在 hero 中心,无任何动画
+ * ============================================================================ */
+.VPHomeHero {
+  position: relative;
+  isolation: isolate;
+  /* ✅ R6 修复:截断 ::before 渐变光晕溢出(inset: -15% 在水平方向延伸出 VPHero 容器 → 触发页面水平滚动条) */
+  overflow: hidden;
+}
+
+.VPHomeHero::before {
+  content: '';
+  position: absolute;
+  inset: -20% -15% auto -15%;
+  height: 90%;
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 30%, rgba(79, 107, 255, 0.14), transparent 70%),
+    radial-gradient(ellipse 50% 45% at 30% 60%, rgba(109, 91, 255, 0.08), transparent 75%),
+    radial-gradient(ellipse 50% 45% at 70% 60%, rgba(109, 91, 255, 0.06), transparent 75%);
+  z-index: -1;
+  pointer-events: none;
+}
+
+.VPHomeHero::after {
+  content: '';
+  position: absolute;
+  top: 60%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 60%;
+  max-width: 480px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--vp-brand-gradient), transparent);
+  opacity: 0.5;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* 暗色模式加强 — 紫粉渐变更显眼 */
+.dark .VPHomeHero::before {
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 30%, rgba(79, 107, 255, 0.20), transparent 70%),
+    radial-gradient(ellipse 50% 45% at 30% 60%, rgba(109, 91, 255, 0.12), transparent 75%),
+    radial-gradient(ellipse 50% 45% at 70% 60%, rgba(109, 91, 255, 0.10), transparent 75%);
+}
+
+/* 首屏标题平衡换行：避免中文标题在“一 / 套全栈”之间断行 */
+.VPHomeHero .text {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* Hero 右侧：真实产品截图，而不是放大的 Logo */
+.VPHomeHero .image-bg {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .VPHomeHero.has-image .container {
+    gap: 2rem;
+    align-items: center;
+  }
+
+  .VPHomeHero.has-image .main {
+    width: 53%;
+    max-width: 640px;
+  }
+
+  .VPHomeHero.has-image .image {
+    display: flex;
+    flex-grow: 1;
+    align-items: center;
+    width: 47%;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .VPHomeHero.has-image .image-container {
+    display: block;
+    width: 100%;
+    height: auto;
+    transform: none;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1279px) {
+  .VPHomeHero.has-image .text {
+    font-size: 48px;
+    line-height: 56px;
+  }
+}
+
+@media (max-width: 959px) {
+  .VPHomeHero .main {
+    order: 1;
+  }
+
+  .VPHomeHero .image {
+    order: 2;
+    margin: 1.5rem 0 0;
+  }
+
+  .VPHomeHero .image-container {
+    display: block;
+    width: 100%;
+    height: auto;
+    transform: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .VPHomeHero .image {
+    margin: 1rem 0 0;
+  }
+
+  /* 英文标题比中文长，移动端降一档字号，避免 “Mini Apps” 被拆开 */
+  html[lang^='en'] .VPHomeHero .text {
+    font-size: 28px;
+    line-height: 36px;
+  }
+}
