@@ -1,0 +1,22 @@
+{
+  "ovBrowseResources": {
+    "title": "资源浏览",
+    "personalSpaceTag": "个人空间视角",
+    "addressPlaceholder": "viking:// 路径",
+    "addressLabel": "当前路径",
+    "jumpAction": "跳转",
+    "colName": "名称",
+    "colType": "类型",
+    "colSize": "大小",
+    "colUpdatedAt": "更新时间",
+    "colActions": "操作",
+    "typeDir": "目录",
+    "typeFile": "文件",
+    "previewAction": "预览",
+    "downloadAction": "下载",
+    "previewTitle": "预览：",
+    "emptyEntries": "暂无条目",
+    "treeTruncated": "节点过多，已截断（has_more）",
+    "unnamedNode": "(未命名)"
+  }
+}
