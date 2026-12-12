@@ -21,7 +21,7 @@ from app import create_app, register_frontend
 from app.common.enums import EnvironmentEnum, RedisInitKeyConfig, SysParamKey
 from app.config import path_conf
 from app.config.setting import Settings, settings
-from app.config.validation import ConfigError, validate_settings
+from app.config.validation import EXAMPLE_SECRETS, ConfigError, validate_settings
 from app.core.database import async_db_session, create_async_engine_and_session, create_sync_engine
 from app.modules.system.params.model import ParamsModel
 from app.modules.system.params.service import ParamsService
@@ -282,6 +282,9 @@ def test_env_example_templates_match_settings(monkeypatch: pytest.MonkeyPatch) -
     assert dev.OPENVIKING_BASE_URL == "http://localhost:1933"
     assert dev.ALLOWED_HOSTS == ["localhost", "127.0.0.1", "[::1]"]
     validate_settings(dev)
+    # 模板里的占位密钥必须登记为示例值：照抄模板上生产时才会被启动校验拒绝
+    assert dev.SECRET_KEY in EXAMPLE_SECRETS
+    assert dev.OV_CRYPTO_SECRET in EXAMPLE_SECRETS
 
     # 根部署模板：生产默认值正确，占位密钥未替换时拒绝启动，补齐必填项后通过
     prod = _load_template(monkeypatch, root_template)
