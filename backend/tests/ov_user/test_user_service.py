@@ -278,30 +278,43 @@ async def test_service_key_issue_failure_leaves_inactive_half_product(
     assert '"ov_user_id"' in (fail_log.detail_json or "") and name in (fail_log.detail_json or "")
 
 
-async def test_service_create_local_failure_compensates(
-    db: AsyncSession, make_tenant, make_user, auth_factory, monkeypatch: pytest.MonkeyPatch
+async def test_create_user_local_failure_compensates(
+    test_client,  # noqa: ANN001 - 夹具类型来自根 conftest
+    db: AsyncSession,
+    make_tenant,
+    auth_headers: dict[str, str],
+    ov_calls,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # noqa: ANN001
-    """OV 成功后本地写失败：回滚半成品、独立会话落 fail 审计、500 补偿文案（DEC-058 §10.1）。"""
-    from app.plugin.module_ov_user.schema import OVUserCreateRequest
+    """OV 成功后本地写失败：回滚半成品、独立会话落 fail 审计、500 补偿文案（DEC-058 §10.1）。
 
-    chief = await make_user(f"root-{uuid.uuid4().hex[:8]}", "Admin#12345", is_superuser=True)
+    经 API 驱动（与 ov_domain 的同款用例一致）：补偿逻辑在请求事务内打开独立短会话，
+    PG 下共享引擎连接绑定 TestClient 的 portal 循环，服务层直调会在测试循环拿到
+    「别的循环」的连接（M5 报告 §5.1-1），故不走服务层直调。
+    """
+    from sqlalchemy.exc import IntegrityError
+
     tenant = await make_tenant()
-    ov = _AdminAPI([{"user_id": "zed", "key": "zed-key-12345678"}])
+    account = tenant.ov_account_id
+    ov_calls["responses"].append((200, {"user_id": "zed", "key": "zed-key-12345678"}))
 
     async def _boom(*args, **kwargs):  # noqa: ANN001, ANN003
-        raise RuntimeError("db down")
+        raise IntegrityError("INSERT INTO sys_user ...", {}, Exception("db down"))
 
     monkeypatch.setattr(service, "_store_fresh_key", _boom)
     name = f"zed-{uuid.uuid4().hex[:8]}"
-    with pytest.raises(CustomException) as e:
-        await service.create_user(db, ov, auth_factory(chief.id, is_superuser=True), OVUserCreateRequest(username=name, password="Zed#12345", tenant_id=tenant.id), ip=None)
-    assert _code(e.value) == 500
-    assert "本地记录失败" in e.value.msg
+    r = test_client.post("/ov_user", json={"username": name, "password": "Zed#12345", "tenant_id": tenant.id}, headers=auth_headers)
+    assert r.status_code == 500, r.text
+    body = r.json()
+    assert body["success"] is False
+    assert "本地记录失败" in body["msg"]
     rows = (await db.scalars(select(UserModel).where(UserModel.username == name))).all()
     assert rows == []  # 半成品已回滚
-    fail_logs = (await db.scalars(select(AuditLog).where(AuditLog.action == "user.create.fail"))).all()
-    assert fail_logs and name in (fail_logs[-1].detail_json or "")
-    assert ov.calls[0][0] == "register"  # OV 调用确实成功过
+    log = (
+        await db.scalars(select(AuditLog).where(AuditLog.action == "user.create.fail", AuditLog.target_id == name))
+    ).one()
+    assert account in (log.detail_json or "")
+    assert [c for c in ov_calls["calls"] if c["method"] == "POST" and c["path"].endswith("/users")]  # OV 注册确实成功过
 
 
 # ---------------------------------------------------------------------------

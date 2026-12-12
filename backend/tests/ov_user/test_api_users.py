@@ -645,7 +645,9 @@ async def test_provision_api_local_unprovisioned_success(
     row = await _user_by_name(db, name)
     profile = await _profile_of(db, row.id)
     assert profile.ov_user_key_encrypted is not None
-    log = (await db.scalars(select(AuditLog).where(AuditLog.action == "user.provision"))).one()
+    log = (
+        await db.scalars(select(AuditLog).where(AuditLog.action == "user.provision", AuditLog.target_id == str(dave_id)))
+    ).one()
     assert log.actor_user_id is not None
     assert f'"{tenant.ov_account_id}"' in (log.detail_json or "")
 
@@ -729,7 +731,11 @@ async def test_provision_api_key_issue_failed_persists_half_product(
         await db.scalars(select(AuditLog).where(AuditLog.action == "user.provision", AuditLog.target_id == str(dave_id)))
     ).all()
     assert provision_logs == []
-    fail_log = (await db.scalars(select(AuditLog).where(AuditLog.action == "user.key.issue_failed"))).one()
+    fail_log = (
+        await db.scalars(
+            select(AuditLog).where(AuditLog.action == "user.key.issue_failed", AuditLog.target_id == str(dave_id))
+        )
+    ).one()
     assert f'"{name}"' in (fail_log.detail_json or "")
     # 复活机制：重签 key 即复活半成品
     ov_calls["responses"].append((200, {"key": "revive-key-123456"}))

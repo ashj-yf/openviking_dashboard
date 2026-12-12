@@ -70,9 +70,16 @@ async def _ensure_role(db: AsyncSession, code: str, name: str) -> RoleModel:
 
 
 async def test_sync_fa_roles_skips_when_role_code_missing(db: AsyncSession, make_user) -> None:  # noqa: ANN001
-    """M9 之前 ov_team_admin / ov_user 角色编码不存在：跳过并记 warning，不报错、不建角色。"""
+    """目标角色编码不存在（M9 播种前）：跳过并记 warning，不报错、不建角色。
+
+    共享测试库跨用例、跨运行存活——其他用例可能已建出托管角色行；本用例在同一事务内
+    先删掉编码行（不提交），结束后 rollback 恢复，使 skip 分支在任意库状态下可复现。
+    """
+    from sqlalchemy import delete
+
     from app.plugin.module_ov_user.roles import sync_fa_roles
 
+    await db.execute(delete(RoleModel).where(RoleModel.code.in_(["ov_team_admin", "ov_user"])))
     user = await make_user(f"r1-{uuid.uuid4().hex[:8]}", "Passw0rd!", ov_role="user")
     sink = _LogSink()
     handler_id = logger.add(sink, level="WARNING")
@@ -82,6 +89,7 @@ async def test_sync_fa_roles_skips_when_role_code_missing(db: AsyncSession, make
         logger.remove(handler_id)
     assert await _role_ids_of_user(db, user.id) == set()
     assert any("ov_team_admin" in m for m in sink.messages), sink.messages
+    await db.rollback()  # 丢弃角色行删除，恢复共享库状态
 
 
 async def test_sync_fa_roles_aligns_team_admin(db: AsyncSession, make_user) -> None:  # noqa: ANN001
