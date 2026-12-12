@@ -1,4 +1,4 @@
-"""OV 审计落库（M5.4）。
+"""OV 审计落库与查询（M5.4 / M9.3）。
 
 移植现网 ``audit_service.record`` 的规则：操作者缺省名（``anonymous`` 兜底）、审计失败
 只记日志不外抛（审计失败不能影响主流程）、``target_id`` 统一转字符串。按 FA 基座调整：
@@ -9,14 +9,21 @@
 - ``detail`` 中键名属于敏感清单（:data:`app.core.sensitive_keys.SENSITIVE_KEYS`）的值
   一律丢弃，嵌套结构与列表同样生效——口令、key、令牌不得写入审计。
 
-两个查询端点（``GET /ov_audit/logs`` / ``GET /ov_audit/ov``，对账表 #30 / #31）归 M9。
+查询侧（M9）：``list_logs`` 按 DEC-038 以冗余列 ``tenant_id`` 收窄团队管理员的可见范围，
+超管全量；``action`` / ``actor`` 的用户输入按字面匹配（``autoescape=True``）；
+时间比较统一归一到 UTC（M5 模型的时区口径）。
 """
 
 import json
+from datetime import UTC, datetime
+from typing import cast
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.base_schema import AuthSchema
 from app.core.logger import logger
+from app.core.ov_identity import tenant_scope
 from app.core.sensitive_keys import SENSITIVE_KEYS
 from app.plugin.module_ov_audit.model import AuditLog
 
@@ -88,3 +95,71 @@ async def record_audit(
         await db.flush()
     except Exception:  # noqa: BLE001 - 审计失败不能影响主流程
         logger.opt(exception=True).error("审计日志写入失败: action={}", action)
+
+
+def parse_detail(raw: str | None) -> dict | None:
+    """容错解析 ``detail_json``：空值 → ``None``；坏 JSON 或非对象内容 → ``{"_raw": 原串}``，不得 500。
+
+    移植现网 ``audit_service.parse_detail``。
+    """
+    if raw is None:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return {"_raw": raw}
+    return parsed if isinstance(parsed, dict) else {"_raw": raw}
+
+
+def _as_utc(value: datetime) -> datetime:
+    """时间过滤口径（M5 模型 ``DateTime(timezone=True)`` + UTC 默认值）：带时区归一到 UTC，不带时区按 UTC。"""
+    return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+async def list_logs(
+    db: AsyncSession,
+    auth: AuthSchema,
+    *,
+    action: str | None = None,
+    actor_name: str | None = None,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[AuditLog], int]:
+    """按角色范围与筛选条件分页查询审计日志，返回 ``(本页行, 总数)``。
+
+    - 范围（DEC-038）：超管看全量；非超管按冗余列 ``audit_logs.tenant_id == 操作人所属团队``
+      过滤；非超管且没有所属团队时 403（:func:`tenant_scope` 单点抛出）；
+    - ``action`` 前缀匹配、``actor_name`` 包含匹配，用户输入按字面匹配（``autoescape=True``，
+      ``%`` / ``_`` 不作为 LIKE 通配符）；
+    - 排序：创建时间降序、``id`` 降序兜底。
+    """
+    conditions = []
+    scope = tenant_scope(auth)
+    if action:
+        conditions.append(AuditLog.action.startswith(action, autoescape=True))
+    if actor_name:
+        conditions.append(AuditLog.actor_name.contains(actor_name, autoescape=True))
+    if start is not None:
+        conditions.append(AuditLog.created_time >= _as_utc(start))
+    if end is not None:
+        conditions.append(AuditLog.created_time <= _as_utc(end))
+    if scope is not None:
+        conditions.append(AuditLog.tenant_id == scope)
+
+    # count(*) 聚合恒返回一行，scalar 的 None 分支不可达（与现网同口径）
+    total = cast(
+        int,
+        await db.scalar(select(func.count()).select_from(AuditLog).where(*conditions)),
+    )
+    rows = (
+        await db.scalars(
+            select(AuditLog)
+            .where(*conditions)
+            .order_by(AuditLog.created_time.desc(), AuditLog.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
+    return list(rows), total
