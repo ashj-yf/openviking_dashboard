@@ -40,9 +40,9 @@ from app.core.database import create_sync_engine
 _REPO_ROOT = BASE_DIR.parent
 _UPSTREAM_VERSION_DIR = _REPO_ROOT / "upstream" / "fastapiadmin-v3.4.1" / "backend" / "app" / "alembic" / "versions"
 _ENV_PY = BASE_DIR / "app" / "alembic" / "env.py"
-# 基座随库保留的两条上游迁移（DEC-042a）+ M5 首条 OV 域迁移（DEC-029）
+# 基座随库保留的两条上游迁移（DEC-042a）+ OV 域迁移（DEC-029 首条 + DEC-058 修复轮 name 放宽）
 _UPSTREAM_REVISION_FILES = ("2026_10_22_2240_e082c18b2f01.py", "2026_11_03_0900_a1b2c3d4e5f6.py")
-OV_DOMAIN_REVISION_FILE = "ac480ef73985_ov_domain_base.py"
+OV_DOMAIN_REVISION_FILES = ("ac480ef73985_ov_domain_base.py", "b7c3e9f2a8d1_widen_sys_user_name.py")
 # M2 为通过 ruff 门禁做过的机械修复（UP007 / UP035），逐条如下；除此之外两条迁移必须与上游整文件一致。
 # 每项为 (上游原文, 修复后, 出现次数)
 _M2_RUFF_REWRITES: dict[str, tuple[tuple[str, str, int], ...]] = {
@@ -139,11 +139,11 @@ def test_upstream_migrations_are_preserved(name: str) -> None:
 
 
 def test_no_extra_migration_files_are_committed() -> None:
-    """versions/ 下只有 __init__.py、两条上游迁移与 M5 首条 OV 域迁移（DEC-029 / DEC-042a）。"""
+    """versions/ 下只有 __init__.py、两条上游迁移与 OV 域两条迁移（DEC-029 / DEC-042a / DEC-058）。"""
     assert {p.name for p in ALEMBIC_VERSION_DIR.glob("*.py")} == {
         "__init__.py",
         *_UPSTREAM_REVISION_FILES,
-        OV_DOMAIN_REVISION_FILE,
+        *OV_DOMAIN_REVISION_FILES,
     }
 
 

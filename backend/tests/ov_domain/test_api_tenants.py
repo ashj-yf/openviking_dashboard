@@ -10,11 +10,13 @@ import uuid
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ov_crypto import decrypt_secret
 from app.modules.system.user.model import UserModel
 from app.plugin.module_ov_audit.model import AuditLog
+from app.plugin.module_ov_tenant import service as tenant_service
 from app.plugin.module_ov_tenant.model import Tenant
 from app.plugin.module_ov_user.model import KeyRecord, OVUserProfile
 from app.utils.password_util import PwdUtil
@@ -289,6 +291,63 @@ async def test_seed_passthrough_but_not_audited(
     logs = (await db.scalars(select(AuditLog))).all()
     blob = " ".join(log.detail_json or "" for log in logs)
     assert "deterministic-seed-value" not in blob
+
+
+async def test_create_tenant_local_failure_compensates(
+    test_client: TestClient,
+    auth_headers: dict[str, str],
+    db: AsyncSession,
+    ov_calls,
+    monkeypatch,
+) -> None:  # noqa: ANN001
+    """修复轮 1（评审 Important / DEC-058）：OV 成功后的本地写失败统一走补偿语义。
+
+    OV 调用成功 mock、本地写（初始 team_admin）抛 DB 异常 → 断言 500 补偿文案、
+    请求事务回滚无半成品行、fail 审计经独立会话落库。
+    """
+    account = _account_id()
+    payload = _create_payload(account)
+    ov_calls["responses"].append((200, {"account_id": account, "admin_key": "ak-compensation-key"}))
+
+    async def _boom(*args, **kwargs):  # noqa: ANN002, ANN003 - 模拟本地落库 DB 异常
+        raise IntegrityError("INSERT INTO sys_user ...", {}, Exception("db down"))
+
+    monkeypatch.setattr(tenant_service, "create_initial_team_admin", _boom)
+    r = test_client.post("/ov_tenant", json=payload, headers=auth_headers)
+    assert r.status_code == 500, r.text
+    body = r.json()
+    assert body["success"] is False
+    assert body["msg"] == "OpenViking 账户已创建但本地记录失败，请在列表执行同步补偿"
+    # OV 确实被成功调用过
+    assert [c for c in ov_calls["calls"] if c["method"] == "POST" and c["path"] == "/api/v1/admin/accounts"]
+    # 无半成品行：请求事务随异常回滚，本地零写入
+    assert (await db.scalars(select(Tenant).where(Tenant.ov_account_id == account))).all() == []
+    assert (await db.scalars(select(UserModel).where(UserModel.username == payload["admin_username"]))).all() == []
+    # fail 审计经独立会话落库（不受请求事务回滚影响）
+    log = (
+        await db.scalars(select(AuditLog).where(AuditLog.action == "tenant.create.fail", AuditLog.target_id == account))
+    ).one()
+    assert log.target_type == "tenant"
+
+
+async def test_create_tenant_with_63_char_admin_username(
+    test_client: TestClient, auth_headers: dict[str, str], db: AsyncSession, ov_calls
+) -> None:  # noqa: ANN001
+    """修复轮 1（DEC-058 ②A）：sys_user.name 放宽到 64——63 字符登录名建团队必须成功。
+
+    SQLite 不强制 varchar 长度（新旧宽度都能过）；该用例的强制力在 PostgreSQL 上
+    （旧 String(32) 会触发 StringDataRightTruncation，新宽度落库成功）。
+    """
+    account = _account_id()
+    long_name = "u" * 63  # String(64) 容量内；旧 String(32) 在 PG 上必溢出
+    payload = _create_payload(account, admin_username=long_name)
+    ov_calls["responses"].append((200, {"account_id": account, "admin_key": "ak-0123456789abcdef"}))
+    r = test_client.post("/ov_tenant", json=payload, headers=auth_headers)
+    assert r.status_code == 201, r.text
+    user = (await db.scalars(select(UserModel).where(UserModel.username == long_name))).one()
+    assert user.name == long_name
+    profile = (await db.scalars(select(OVUserProfile).where(OVUserProfile.user_id == user.id))).one()
+    assert profile.ov_role == "admin"
 
 
 # ---------------------------------------------------------------------------

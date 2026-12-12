@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.enums import RET
 from app.core.base_schema import AuthSchema
+from app.core.database import async_db_session
 from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.modules.system.user.model import UserModel
@@ -210,24 +211,38 @@ async def create_tenant(
     db.add(tenant)
     try:
         await db.flush()  # 拿到 tenant.id
+        # 初始 team_admin：先落用户行拿到 id，再写 key_record
+        admin_key = extract_admin_key(resp)
+        team_admin = await create_initial_team_admin(
+            db,
+            tenant_id=tenant.id,
+            username=payload.admin_username,
+            password=payload.admin_password,
+            ov_user_id=payload.admin_user_id,
+            admin_key=admin_key,
+            seed_used=payload.seed is not None,
+            issued_by=auth.user.id if auth else None,
+        )
     except CustomException:
         raise  # AST 护栏（test_ast_guard_broad_except_requires_custom_exception_passthrough）：转换异常前先透传业务异常
-    except Exception:  # noqa: BLE001 - 落库失败转成 500（OV 账户已成，需要人工补偿）
-        logger.error("OV 账户已创建但本地 tenants 落库失败 account={}", payload.account_id)
+    except Exception:  # noqa: BLE001 - OV 成功后的任一本地写失败（含 name 溢出类 DB 异常）统一转补偿语义
+        # OV 账户已成，本地回滚丢弃半成品行；fail 审计必须落库留存——请求事务会随异常回滚，
+        # 不能在挂有半成品写的事务里直接 commit；先回滚释放写锁（SQLite 双写者互斥），
+        # 再用独立短会话落审计（与 tenant.delete.fail 同语义）
+        logger.error("OV 账户已创建但本地记录失败，需要人工同步补偿 account={}", payload.account_id)
+        await db.rollback()
+        async with async_db_session() as audit_db:
+            await record_audit(
+                audit_db,
+                "tenant.create.fail",
+                actor=auth,
+                target_type="tenant",
+                target_id=payload.account_id,
+                detail={"display_name": payload.display_name},
+                ip=ip,
+            )
+            await audit_db.commit()
         raise CustomException(msg=_LOCAL_WRITE_FAILED_MSG, code=RET.INTERNAL_SERVER_ERROR.code)
-
-    # 初始 team_admin：先落用户行拿到 id，再写 key_record
-    admin_key = extract_admin_key(resp)
-    team_admin = await create_initial_team_admin(
-        db,
-        tenant_id=tenant.id,
-        username=payload.admin_username,
-        password=payload.admin_password,
-        ov_user_id=payload.admin_user_id,
-        admin_key=admin_key,
-        seed_used=payload.seed is not None,
-        issued_by=auth.user.id if auth else None,
-    )
 
     await record_audit(
         db,
@@ -285,7 +300,9 @@ async def delete_tenant(
         await record_audit(
             db, "tenant.delete.fail", actor=auth, target_type="tenant", target_id=tenant.ov_account_id, ip=ip
         )
-        # 现网语义：失败审计要真正落库留存；请求事务会随异常回滚，这里先提交再透传
+        # 现网语义：失败审计要真正落库留存；请求事务会随异常回滚，这里先提交再透传。
+        # 前提（评审 Minor-2 锁定）：OV 调用前本事务无任何挂起写（confirm 守卫与 get 均为只读），
+        # 本次 commit 只会把 fail 审计落库，不会夹带半成品行。
         await db.commit()
         raise
     await record_audit(
