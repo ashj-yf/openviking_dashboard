@@ -336,8 +336,8 @@
 | 测试缺口（已补齐） | LoginPage 账密错误路径（§10-4） | login-view.spec +1 例（提交 `5a40a9d`） |
 | 测试缺口（已补齐） | AppLayout 普通账号修改密码入口（§8-1） | 新增 ov-user-menu.spec.ts 1 例（提交 `5a40a9d`） |
 | 测试缺口（已补齐） | client.test Authorization 头两条（§3-1/2） | http-error-message.spec +2 例（提交 `5a40a9d`） |
-| 行为缺口（已补齐，控制器裁定备选 A） | AppLayout 超管不提供修改密码入口——FaUserMenu 按 `ovMe.is_env_admin` v-if 门控（§8-2） | 实现 + ov-user-menu.spec 超管用例（补齐轮提交） |
-| 行为缺口（已补齐，控制器裁定备选 A） | ChangePasswordPage 超管仅 .env 提示无表单——改密页 `is_env_admin` 分支 + `changePassword.envAdminHint` 分域文案（zh 逐字现网）（§9-6） | 实现 + change-password-view.spec 超管用例（补齐轮提交） |
+| 行为缺口（已补齐，控制器裁定备选 A） | AppLayout 超管不提供修改密码入口——FaUserMenu 按 `ovMe.is_env_admin` v-if 门控（§8-2） | 实现 + ov-user-menu.spec 超管用例（补齐轮提交 `ff27f58`） |
+| 行为缺口（已补齐，控制器裁定备选 A） | ChangePasswordPage 超管仅 .env 提示无表单——改密页 `is_env_admin` 分支 + `changePassword.envAdminHint` 分域文案（zh 逐字现网）（§9-6） | 实现 + change-password-view.spec 超管用例（补齐轮提交 `ff27f58`） |
 | 口径差异（记录在案） | 改密成功落点：FA 回登录页（DEC M6 会话吊销契约）vs 现网角色落地页（§9-3） | 测试锁定 FA 行为，报告说明 |
 | 口径差异（记录在案） | 401 处理：FA 静默续期 + redirectToLogin vs 现网清 token + authExpired 事件（§3-7/§23-2） | 测试锁定 FA 行为 |
 | 口径差异（记录在案） | admin × credentials:view（§4-4，M15a 记录） | 测试锁定 FA 行为 |
@@ -348,7 +348,7 @@
 
 ## 26. 终局核对记录（M17.3）
 
-- 审计初稿提交：`3fb7e6b`（2026-12-13）；测试缺口补齐提交：`5a40a9d`；审计终稿 + 报告提交：`3edb0ff`；行为缺口补齐（控制器裁定备选 A）：见 §25 补齐轮提交。
+- 审计初稿提交：`3fb7e6b`（2026-12-13）；测试缺口补齐提交：`5a40a9d`；审计终稿 + 报告提交：`3edb0ff`；行为缺口补齐（控制器裁定备选 A）：`ff27f58`。
 - 四件套（`5a40a9d` 上全绿）：
   - `pnpm install --frozen-lockfile`：Lockfile is up to date（exit 0）
   - `pnpm run type-check`：vue-tsc --noEmit 无输出（exit 0）

@@ -9,7 +9,7 @@
   - `3fb7e6b` `docs(frontend): M17.1 终局映射审计表初稿——现网 23 spec 220 块用例逐条映射（4 测试缺口待补、2 行为缺口待裁定）`
   - `5a40a9d` `test(frontend): M17.2 补齐终局审计缺口四例——登录账密错误保留用户名不落 token、顶栏用户菜单修改密码入口、请求层 Authorization 头两条（对应现网 LoginPage/AppLayout/client.test 对应用例）`
   - `3edb0ff` `docs(frontend): M17.3 终局核对收口——审计表终稿（缺口落 sha 5a40a9d、终局核对 487 全绿）与任务报告`
-  - 补齐轮提交（控制器裁定备选 A，见文末「补齐轮」节）：见 §补齐轮
+  - `ff27f58` 补齐轮（控制器裁定备选 A）：`fix(frontend): M17 补齐轮——超管账号禁改密 parity……`（见文末「补齐轮」节）
 
 ## 0. 状态与基点
 
