@@ -463,3 +463,12 @@
 - **理由**：三块的视图目录、接口模块、测试文件可以完全分开。拆开之后每个任务带着旧页面的测试逐条移植，旧测试就是现网行为的清单（包括边界条件），比事后补测更接近 parity；评审也能按域聚焦。操作审计页按 DEC-047 并入 M13c，它与凭证页同属核心域，体量只有现网 277 行。
 - **口径**：M13a = `ov/tenant/index`、`ov/tenant/detail`（隐藏路由 `/tenants/:id`）与 `src/api/ov/tenant.ts`；M13b = `ov/user/index` 与 `src/api/ov/user.ts` 的管理端接口；M13c = `ov/credential/index`、`ov/audit/index` 与 `src/api/ov/credential.ts`、`src/api/ov/audit.ts`。共用文件只有两个，都归 M13a：`src/views/ov/index.ts`（M12 留下的预留路径常量与 DEC-036 的路径不一致，需要改正）和 `src/router/routes.ts`（团队详情的隐藏路由）。
 - **代价与回滚**：多两次派发与评审。三个任务并行时都依赖 M12 的约定，若 M12 的评审要求结构性返工，三个任务要等 M12 修完再派发。
+
+### DEC-053a M13 的补充：先做一个公共约定的小任务，OV 域文案按域分文件
+- **状态**：已下达（`task-M13p-brief.md`、`task-M13a-brief.md`、`task-M13b-brief.md`、`task-M13c-brief.md`）
+- **问题**：写 M13 的三份简报时发现两件事。① 三个并行任务都要加文案，而 M12 落盘的工程把全部文案放在 `src/locales/langs/zh.json` 与 `en.json` 两个大文件里（M12 的改密页也把 key 加在这里），三个任务往同一位置追加 key，合并时必然冲突；三个任务也都需要同一套 UTC 时间格式化。② DEC-053 说共用文件只有两个、都归 M13a，但 `src/views/ov/index.ts` 与文案约定更适合在任何页面任务开工之前一次改好。
+- **备选**：A 维持两个大文案文件，给三个任务指定互不相邻的插入位置；B OV 域的文案按域分文件（`src/locales/langs/ov/<域>.<语言>.json`），由 i18n 加载器合并，并在三个页面任务之前先派发一个小任务 M13p 落定公共约定；C OV 页面不走 i18n，直接写中文。
+- **选择**：B。
+- **理由**：A 把「不冲突」寄托在三个 agent 各自把内容插到指定位置上，一旦相邻就是冲突，还要由控制器手工合并 JSON。C 放弃了基座的多语言结构，之后要补 i18n 得逐页返工。B 让每个任务只新增自己的文件，从结构上不可能冲突，代价只是加载器多十几行。
+- **口径**：M13p（公共约定，先行）= ① OV 域文案分域文件与加载器合并（M12 的 `changePassword.*` 一并搬过去）；② `src/utils/ov/datetime.ts` 的 `fmtDateTime`（UTC，`YYYY-MM-DD HH:mm`，空值 `—`）；③ `src/views/ov/index.ts` 的视图路径常量改成 DEC-036 的全集。随后 M13a（团队页）与 M13c（凭证 + 操作审计页）并行；M13b（OV 用户页）在 M13a 合入后派发，因为它的团队筛选用到 M13a 的 `OVTenantAPI`。`src/router/routes.ts` 及其测试仍归 M13a（团队详情的隐藏路由）。页面任务各自把现网对应页面的测试逐条移植，并交「旧用例 → 新用例」对照表。
+- **代价与回滚**：前端链多一个串行的小任务（预计半小时到一小时）。加载器的合并逻辑若有缺陷会影响全部文案，由 M13p 自己的测试与 M13a / M13c 的页面测试兜底。
