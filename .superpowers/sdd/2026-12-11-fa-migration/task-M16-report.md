@@ -41,6 +41,25 @@
 - ruff（改动路径限定）：`uv run ruff check tests/_ov_support/ tests/test_ov_support_smoke.py`
   → 0 剩余错误（7 处自动修复：import 排序 ×3、未用导入 ×4，含 a_support 中 reset_test_transport
   ——沙箱夹具在 common，a_support 只需 set_test_transport）。
+- smoke 终态 5 例（后扩展）：import 通路与导出存在性、fixture 对象类型断言（FixtureFunctionDefinition）、
+  TrackingAsyncStream 行为 ×2、iter_api_routes 真路由展开、**七包 conftest 绑定面检查**
+  （七包共同 autouse、包特定 autouse、A/B 类共享夹具按包绑定、re-export 面与 AuditEnv 别名）。
+- **行数终账**（换装前 2258 → 换装后 1765，净 -493；其中七包 conftest 2149 → 811）：
+
+  | 文件 | 换装前 | 换装后 |
+  | --- | --- | --- |
+  | tests/ov_audit/conftest.py | 207 | 98 |
+  | tests/ov_browse/conftest.py | 549 | 375 |
+  | tests/ov_credential/conftest.py | 304 | 75 |
+  | tests/ov_domain/conftest.py | 203 | 41 |
+  | tests/ov_overview/conftest.py | 283 | 66 |
+  | tests/ov_rbac/conftest.py | 315 | 95 |
+  | tests/ov_user/conftest.py | 288 | 61 |
+  | tests/ov_openviking/conftest.py | 109 | 109（零改动） |
+  | tests/_ov_support/（4 文件） | — | 692 |
+  | tests/test_ov_support_smoke.py | — | 153 |
+  | tests/conftest.py（根，只读） | 342 | 342 |
+  | tests/_m3_support.py（不碰） | 24 | 24 |
 
 ## §3 换装日志（逐包基线 → 换装 → 持平验证）
 
@@ -82,7 +101,62 @@ optional-tenant 等批次，简报 §5 预告以实测为准）；-W error 跑�
 
 ## §4 三项裁定
 
-（R-1 / R-2 / R-3 核实后填写）
+### R-1 登录态形态 —— **确认控制器裁定：保持已实证 mock 形态，不引入 fakeredis**
+
+证据：
+
+1. 共享件原样保留根 conftest 的 `Redis.from_url` 全局 patch（`tests/conftest.py:219`，只读零改动）
+   + `install_redis_scan_support`（`_ov_support/common.py`：scan_iter/mget 补齐核心，A/B 两形态
+   autouse 变体）——M9/M10/M11 实证的登录态形态逐字收拢，语义零变化。
+2. 覆盖链实证：七包认证全部走真实登录路径（`/system/auth/login` → `LoginService._collect_permissions`
+   全链路权限点收集）；会话吊销消费面为 `OnlineService`（`app/modules/monitor/online/service.py:23-24`
+   的 `RedisCURD(redis).scan_keys("access_token:*")` + `.mget(keys)`）——正对 mock 缺口的
+   scan_iter/mget 补齐；`-W error` 下七包复跑与全量双跑零告警（unawaited coroutine 消除）。
+3. 登录链路 Redis 原语消费面 = get/set/delete/exists/keys/ttl/expire/hmget/hset/hgetall/hdel
+   （根 mock 已有）+ scan_iter/mget（共享补齐）；无 SCAN 游标语义、无 pub/sub、无 stream 依赖
+   ——未发现该形态覆盖不了的登录态场景。
+4. 新依赖零变化：`git diff 72be703 -- backend/pyproject.toml backend/uv.lock` 为空（dev 组虽有
+   fakeredis，本任务未使用）。
+
+### R-2 regenerate 请求体 seed 落操作日志 —— **裁定：接受现状（seed 非秘密明文，不改 app/）**
+
+证据链：
+
+1. 请求路径：`POST /ov_credential/regenerate`（`app/plugin/module_ov_credential/controller.py:62-71`）
+   接受 `OVKeyRegenerateRequest.seed` → `service.regenerate_self` → `rotate_user_key`
+   （`app/plugin/module_ov_user/service.py:820`）→ `admin_api.regenerate_key(account_id, ov_user_id, seed=seed)`
+   ——seed 原样转发 OV 服务，**本地（FA）从不由 seed 派生 key**，派生算法与密钥材料全在 OV 侧。
+2. 操作日志脱敏路径：`app/core/router_class.py` 的 `_redact_body` → `_redact_sensitive`
+   按 `SENSITIVE_KEYS` 键名（小写精确匹配）递归脱敏（router_class.py:29-33, 108-112）；
+   `app/core/sensitive_keys.py` 现集合 21 键（上游 15 + C3 新增 6），**不含 `seed`**——
+   故用户提供的 seed 目前按原文落 `sys_operation_log.request_payload`。
+3. 审计路径干净：`rotate_user_key` 落 `record_audit(detail={"seed_used": seed is not None})`
+   （service.py:838-845）——只落布尔不落 seed 值；`tests/ov_user/test_user_service.py:402`
+   断言 `"seed_used": true`（唯一相关断言，无任何用例断言 seed 值落日志）。
+4. C3 硬红线口径：红线针对「明文 OV user key / 密文」，seed 不是 key 材料。
+
+理由：seed 是用户提供的确定性生成参数；知悉 seed 不能在 FA 侧推出 key；能读
+`sys_operation_log` 的主体（超管 / DB 访问者）本就拥有远超「重签 key」的权限，seed 落日志
+不构成权限提升。**不改 app/，无需转终审台账。**
+
+留观项（非阻塞）：若未来 OV 侧派生算法本地化、或 seed 语义升级为即密钥材料，应把 `seed`
+登记进 `app/core/sensitive_keys.py`——该文件一处登记即同时覆盖操作日志与校验异常两条脱敏路径。
+
+### R-3 FA 种子导入是否落操作日志 —— **裁定：不落，接受现状（M9 转交闭环）**
+
+证据链：
+
+1. 静态：`InitializeData.prepare_init_models` 九表清单不含 `sys_operation_log`
+   （`app/scripts/initialize.py:31-41`）；`__init_data` 只做种子对象 `db.add_all` + flush
+   （initialize.py:159-195），无 OperationLogModel 写入；`data/` 无 sys_operation_log 种子 JSON。
+2. 操作日志唯一写入点是 `OperationLogRoute.get_route_handler` 的 HTTP 请求路径
+   （`app/core/router_class.py` → `_write_operation_log_async`）——种子导入不走 HTTP 请求处理器。
+3. 实证：一次性临时用例（跑完即删、不提交）断言 ov_rbac `seeded_env` 全自举
+   （create_all + stamp head + 种子导入 + admin 口令重置）后 `sys_operation_log` 计数 = 0
+   → **1 passed**。
+
+理由：种子导入是启动期自举、非用户操作（无操作者 / IP / 请求上下文），不落操作日志符合
+语义；审计与操作日志的用户行为语义不受影响。
 
 ## §5 门禁输出
 
