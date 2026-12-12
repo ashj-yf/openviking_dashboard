@@ -65,7 +65,7 @@ import { refreshState } from "@/router/refresh";
 const OV_ME_BASE = {
   id: 1,
   username: "alice",
-  role: "user" as string,
+  role: "user" as "admin" | "team_admin" | "user",
   is_active: true,
   tenant_id: null,
   account_id: null,
@@ -79,7 +79,15 @@ const OV_ME_BASE = {
 
 function meResponse(role: string, mustChangePassword = false) {
   return {
-    data: { code: 0, msg: "获取成功", data: { ...OV_ME_BASE, role, must_change_password: mustChangePassword } },
+    data: {
+      code: 0,
+      msg: "获取成功",
+      data: {
+        ...OV_ME_BASE,
+        role: role as "admin" | "team_admin" | "user",
+        must_change_password: mustChangePassword,
+      },
+    },
   };
 }
 

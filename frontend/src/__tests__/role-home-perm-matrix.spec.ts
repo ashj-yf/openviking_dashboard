@@ -119,7 +119,7 @@ describe("checkPerm × M9 种子 prems 的逐格矩阵（现网 can() parity）"
   });
 
   it("角色 prems 集合恰好覆盖六个页面权限点中的应有项（对账表 3.2 / MENU_REGISTRY 页面行）", () => {
-    const pagePerms = PAGE_PERM_MATRIX.map((c) => c.fa);
+    const pagePerms: string[] = PAGE_PERM_MATRIX.map((c) => c.fa);
     const teamAdminPagePerms = M9_TEAM_ADMIN_PREMS.filter((p) => pagePerms.includes(p));
     // team_admin 拥有除 ov:tenant:query 外的全部页面权限点
     expect(teamAdminPagePerms.sort()).toEqual(pagePerms.filter((p) => p !== "ov:tenant:query").sort());
