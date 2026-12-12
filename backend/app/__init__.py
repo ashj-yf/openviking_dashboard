@@ -69,6 +69,12 @@ def register_middlewares(app: FastAPI) -> None:
         middleware = import_module(middleware, desc="中间件")
         app.add_middleware(middleware)
 
+    # 操作日志冲刷中间件必须最后添加：add_middleware 后加的在最外层，才必然包在路由与
+    # yield 依赖（请求事务）的退出栈之外，从而在请求事务提交之后落库（DEC-041）
+    from app.core.middlewares import OperationLogFlushMiddleware
+
+    app.add_middleware(OperationLogFlushMiddleware)
+
 
 def register_exceptions(app: FastAPI) -> None:
     handle_exception(app)

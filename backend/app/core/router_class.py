@@ -5,7 +5,6 @@ from typing import Any, TypedDict
 
 from fastapi import Request, Response
 from fastapi.routing import APIRoute
-from starlette.background import BackgroundTask
 
 from app.config.setting import settings
 from app.core.database import async_db_session
@@ -30,6 +29,8 @@ _SENSITIVE_KEYS: set[str] = {
     "authorization",
 }
 _REDACTED = "******"
+# 操作日志记录在请求作用域中的暂存键：路由处组装并脱敏后挂上，冲刷中间件在请求事务结束后取走落库
+OPERATION_LOG_SCOPE_KEY = "ovfa_operation_log"
 
 
 def _redact_sensitive(obj: Any) -> Any:
@@ -56,7 +57,7 @@ class OperationLogRecord(TypedDict):
 
 
 async def _write_operation_log_async(log_data: OperationLogRecord) -> None:
-    """落库操作日志（BackgroundTask 中执行；失败仅告警，不影响响应）。"""
+    """落库操作日志（由冲刷中间件在请求事务结束后调用；失败仅告警，不影响已发出的响应）。"""
     from app.modules.system.log.model import OperationLogModel  # 延迟导入：core 导入期不依赖业务层（守卫不变式 3）
 
     try:
@@ -67,7 +68,11 @@ async def _write_operation_log_async(log_data: OperationLogRecord) -> None:
 
 
 class OperationLogRoute(APIRoute):
-    """操作日志路由 — 按配置的 HTTP 方法自动记录请求/响应并后台异步写入。"""
+    """操作日志路由 — 按配置的 HTTP 方法自动记录请求/响应，请求事务结束后异步写入。
+
+    记录在路由处组装并脱敏，挂到请求作用域；落库由 ``OperationLogFlushMiddleware`` 完成
+    （须随应用注册，见 ``app.register_middlewares``）。
+    """
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original_route_handler = super().get_route_handler()
@@ -126,7 +131,9 @@ class OperationLogRoute(APIRoute):
                     "description": (route.summary or "") if route else "",
                     "request_ip": get_client_ip(request),
                 }
-                response.background = BackgroundTask(_write_operation_log_async, log_data)
+                # 不在响应的后台任务里落库：带 yield 的依赖（请求事务）要到后台任务执行完才退出，
+                # SQLite 下这次写入会撞上本请求未提交的写锁。挂到作用域，交给最外层的冲刷中间件（DEC-041）
+                request.scope[OPERATION_LOG_SCOPE_KEY] = log_data
             except Exception:
                 logger.warning("操作日志采集异常: {}", request.url.path, exc_info=True)
             return response

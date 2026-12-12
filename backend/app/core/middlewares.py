@@ -16,6 +16,7 @@ from app.config.setting import settings
 from app.core.exceptions import CustomException
 from app.core.logger import logger, reset_correlation_id, set_correlation_id
 from app.core.redis_crud import RedisCURD
+from app.core.router_class import OPERATION_LOG_SCOPE_KEY, OperationLogRecord, _write_operation_log_async
 from app.utils.ip_local_util import get_client_ip
 
 
@@ -202,6 +203,34 @@ class CustomTrustedHostMiddleware:
         else:
             response = PlainTextResponse("Invalid host header", 400)
         await response(scope, receive, send)
+
+
+class OperationLogFlushMiddleware:
+    """操作日志冲刷中间件（纯 ASGI）：在请求事务结束后落库（DEC-041）。
+
+    ``OperationLogRoute`` 只在路由处组装并脱敏记录、挂到请求作用域。FastAPI 的 ``yield`` 依赖
+    （请求事务）在「发送响应 + 后台任务」之后才退出，所以落库不能放在响应的后台任务里：
+    SQLite 是单写者，请求事务持有写锁时，后台写入会等满 ``busy_timeout`` 后失败并被吞掉。
+
+    本中间件必须位于路由与依赖退出栈之外（最后 ``add_middleware`` = 最外层）：``await self.app(...)``
+    返回时请求事务已经提交，此时取走记录落库。响应此时已经发出，不会被落库阻塞；
+    落库失败只告警（见 ``_write_operation_log_async``）。
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            # 用 finally：记录一旦组装完成就不再丢弃（例如响应发送途中客户端断开）
+            log_data: OperationLogRecord | None = scope.pop(OPERATION_LOG_SCOPE_KEY, None)
+            if log_data is not None:
+                await _write_operation_log_async(log_data)
 
 
 class CorrelationIdMiddleware(BaseHTTPMiddleware):
