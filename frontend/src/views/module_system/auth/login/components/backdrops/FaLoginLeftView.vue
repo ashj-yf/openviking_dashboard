@@ -121,7 +121,8 @@ const siteTitle = computed(
     normalizeBrandName(configStore.configData.sys_name?.config_value) || AppConfig.systemInfo.name
 );
 
-const DEFAULT_APP_VERSION = "0.2.0";
+/** 与后端 sys_param.version 种子（M9 定 0.1.0）一致的兜底版本号（M15a.6 版本统一 0.1.0） */
+const DEFAULT_APP_VERSION = "0.1.0";
 const displayVersion = computed(() => {
   const raw = configStore.configData.version?.config_value?.trim();
   const ver = raw || DEFAULT_APP_VERSION;

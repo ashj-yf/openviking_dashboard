@@ -1,7 +1,7 @@
 {
   "name": "openviking-dashboard-frontend",
   "description": "OpenViking Dashboard Vue3 + Element Plus 前端应用",
-  "version": "0.2.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {

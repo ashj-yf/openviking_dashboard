@@ -9,6 +9,7 @@
 
 import { watch } from "vue";
 import { useConfigStore } from "@stores";
+import { normalizeBrandName } from "@utils";
 import { isUpstreamOfficialAsset } from "@/config";
 
 const updateFavicon = (url: string) => {
@@ -24,14 +25,18 @@ const updateFavicon = (url: string) => {
 export function useSiteConfig() {
   const configStore = useConfigStore();
 
-  /** 替换 document.title 中的站点名后缀 */
+  /**
+   * 替换浏览器标签标题（M15a.6 口径对齐）。
+   *
+   * 现网 `document.title` 行为：仅取 `index.html` 的静态站点名，无路由后缀、无拼接。
+   * FA 对齐为「标签标题 = 站点名」：不做 `{页面} - {站点}` 拼接（去掉原 lastIndexOf(' - ')
+   * 截接逻辑），且站点名走 normalizeBrandName（与顶栏/登录页品牌口径一致，不再用原始
+   * sys_name 拼接）。
+   */
   const applyConfig = () => {
     const { sys_name, favicon } = configStore.configData;
     if (!sys_name?.config_value) return;
-    const siteName = sys_name.config_value.trim();
-    const existing = document.title;
-    const dashIdx = existing.lastIndexOf(" - ");
-    document.title = dashIdx > 0 ? `${existing.slice(0, dashIdx)} - ${siteName}` : siteName;
+    document.title = normalizeBrandName(sys_name.config_value);
     // 上游官方 favicon 属于上游品牌资源，不采用（保留 index.html 声明的内置站点图标）
     if (favicon?.config_value && !isUpstreamOfficialAsset(favicon.config_value)) {
       updateFavicon(favicon.config_value);

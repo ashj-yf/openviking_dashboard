@@ -3,32 +3,30 @@ import type { AppRouteRecord } from "@/types/router";
 import { router } from "@/router";
 
 import i18n, { $t } from "@/locales";
-import AppConfig from "@/config";
 import { useConfigStore, useSettingsStore, useWorktabStore } from "@stores";
 import { IframeRouteManager } from "@/router";
+import { normalizeBrandName } from "@/utils/common";
 import { useCommon } from "@/hooks/core/useCommon";
 
 /**
  * 导航辅助：菜单标题格式化、外链与路由跳转、工作标签同步（`setWorktab`）、文档标题设置（`setPageTitle`）。
  *
  * 核心函数：
- * - `setPageTitle`     → 设置浏览器标题 `meta.title - 站点名`
+ * - `setPageTitle`     → 设置浏览器标题为站点名（M15a.6：现网无路由后缀，标签标题恒为站点名）
  * - `formatMenuTitle`  → 菜单标题 i18n 解析（`menus.xxx` 键 → 翻译文本）
  * - `handleMenuJump`   → 菜单点击跳转（支持外链、iframe、子菜单递归）
  * - `setWorktab`       → 与路由同步工作栏标签页
  */
 export type AppRouteRecordRaw = RouteRecordRaw & { hidden?: boolean };
 
-/** 浏览器标题：meta.title 经 i18n 键或原文 + 站点名（优先从参数获取） */
-export const setPageTitle = (to: RouteLocationNormalized): void => {
-  const { title } = to.meta;
-  if (!title) return;
-
+/**
+ * 浏览器标题（M15a.6 口径对齐）：现网 `document.title` 是 `index.html` 的静态站点名，
+ * 无路由后缀、无拼接。FA 对齐为「标签标题 = 站点名」，站点名走 normalizeBrandName
+ * （与顶栏 / 登录页品牌口径一致；后端 sys_name 变更后由 useSiteConfig 同步覆盖）。
+ */
+export const setPageTitle = (_to: RouteLocationNormalized): void => {
   const configStore = useConfigStore();
-  const siteName =
-    configStore.configData.sys_name?.config_value?.trim() || AppConfig.systemInfo.name;
-
-  document.title = `${formatMenuTitle(String(title))} - ${siteName}`;
+  document.title = normalizeBrandName(configStore.configData.sys_name?.config_value);
 };
 
 const MENU_TITLE_KEYS: Record<string, string> = {
