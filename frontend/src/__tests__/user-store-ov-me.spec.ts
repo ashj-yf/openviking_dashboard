@@ -150,6 +150,37 @@ describe("userStore — OV 身份（/ov_user/me）", () => {
     expect(userStore.mustChangePassword).toBe(true);
   });
 
+  it("M15a.4 login() 在 /ov_user/me 非 401/403 失败时回滚已存 token（resetAllState）", async () => {
+    const userStore = useUserStore();
+    const { HttpError } = await import("@utils/http");
+    mocks.getMe.mockRejectedValue(new HttpError("服务端异常", 500));
+
+    await expect(userStore.login({ username: "ov_member", password: "Secret123!" })).rejects.toThrow(
+      "服务端异常"
+    );
+
+    // 已存 token 回滚：内存态清空，Auth.clearAuth 同步清 localStorage
+    expect(userStore.accessToken).toBe("");
+    expect(localStorage.getItem("accessToken")).toBeNull();
+    // OV 身份与登录态一并重置
+    expect(userStore.ovMeLoaded).toBe(false);
+    expect(userStore.isLogin).toBe(false);
+  });
+
+  it("M15a.4 login() 在 /ov_user/me 401/403 失败时保留 token（守卫走登录页落点）", async () => {
+    const userStore = useUserStore();
+    const { HttpError } = await import("@utils/http");
+    mocks.getMe.mockRejectedValue(new HttpError("登录已失效", 401));
+
+    await expect(userStore.login({ username: "ov_member", password: "Secret123!" })).rejects.toThrow(
+      "登录已失效"
+    );
+
+    // 401/403 不回滚：token 保留，由守卫的 ovMeLoadFailed 机制承接
+    expect(userStore.accessToken).toBe("at");
+    expect(userStore.isLogin).toBe(false);
+  });
+
   it("login() 在 /ov_user/me 失败时抛出（不静默吞错）", async () => {
     const userStore = useUserStore();
     mocks.getMe.mockRejectedValue(new Error("ov_user/me unavailable"));

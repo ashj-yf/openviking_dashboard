@@ -26,6 +26,8 @@ export interface ExtendedRequestConfig extends AxiosRequestConfig {
   skipAuth?: boolean;
   showSuccessMessage?: boolean;
   showErrorMessage?: boolean;
+  /** DEC-051：该请求已经过一次 401 续期重放；重放后的第二个 401 按会话失效处理 */
+  replayedAfter401?: boolean;
 }
 
 // --- 语义状态码与 HttpError ----------------------------------------------------
@@ -203,6 +205,25 @@ export function showError(error: HttpError, showMessage: boolean = true): void {
   console.error("[HTTP Error]", error.toLogData());
 }
 
+/**
+ * OV 域接口错误是否静默（M13c 评审裁决：全局错误 toast 与页面内提示消重）。
+ *
+ * 现网没有全局错误 toast，页面内展示是唯一通道：OV 域（`/ov_*`）接口错误由页面自展示
+ * （审计页告警条、凭证页动作错误、租户弹窗 topError、M13a 降级横幅等），拦截器不再弹
+ * 全局 toast；FA 系统域接口的行为保持不变。
+ *
+ * 豁免两个无页面内错误通道的 OV 基础端点——它们的错误由守卫/登录流程承接反馈，
+ * toast 是唯一提示出口：
+ * - `/ov_user/me`：路由守卫与登录流程消费（resolveOvMeLoadFailure 的注释即依赖此行为）
+ * - `/ov_user/change-password`：改密页 catch 只留痕，提示依赖拦截器（M12 落盘口径）
+ */
+const OV_SILENT_EXEMPT_URLS = ["/ov_user/me", "/ov_user/change-password"];
+
+export function isOvSilentError(url?: string): boolean {
+  if (!url || !url.includes("/ov_")) return false;
+  return !OV_SILENT_EXEMPT_URLS.some((exempt) => url.includes(exempt));
+}
+
 export function showSuccess(message: string, showMessage: boolean = true): void {
   if (showMessage) {
     ElMessage.success(message);
@@ -231,6 +252,8 @@ function onRefreshed(newToken: string) {
   pendingRequests = [];
   list.forEach(({ config, resolve }) => {
     config.headers.Authorization = `Bearer ${newToken}`;
+    // DEC-051：队列重放同样占用该请求唯一的一次 401 续期重放额度
+    (config as ExtendedRequestConfig).replayedAfter401 = true;
     resolve(request(config));
   });
 }
@@ -299,7 +322,7 @@ request.interceptors.response.use(
     const extConfig = response.config as ExtendedRequestConfig;
 
     if (data.code !== ResultEnum.SUCCESS) {
-      if (extConfig.showErrorMessage !== false) {
+      if (extConfig.showErrorMessage !== false && !isOvSilentError(response.config.url)) {
         ElMessage.error(data.msg || $t("httpMsg.requestFailed"));
       }
       return Promise.reject(response);
@@ -337,7 +360,9 @@ request.interceptors.response.use(
       }
 
       console.error("网络请求失败:", error);
-      ElMessage.error(errorMessage);
+      if (!isOvSilentError(error.config?.url)) {
+        ElMessage.error(errorMessage);
+      }
       return Promise.reject(new Error(errorMessage));
     }
 
@@ -351,7 +376,9 @@ request.interceptors.response.use(
     if (status !== 401 && error.response.config.responseType === "blob" && data instanceof Blob) {
       const blobMessage = await readBlobErrorMessage(data);
       if (blobMessage) {
-        ElMessage.error(blobMessage);
+        if (!isOvSilentError(error.response.config.url)) {
+          ElMessage.error(blobMessage);
+        }
         return Promise.reject(new HttpError(blobMessage, status || ApiStatus.error));
       }
       // 拿不到结构化错误体（真正的二进制内容 / 空内容 / 下载中断）：
@@ -376,6 +403,15 @@ request.interceptors.response.use(
         return Promise.reject(new HttpError($t("httpMsg.unauthorized"), ApiStatus.unauthorized));
       }
 
+      // DEC-051（后端半已在 M3a 落地）：同一请求至多续期重放一次。
+      // 重放后的第二个 401 按会话失效处理（redirectToLogin + 拒绝），不再发起新一轮 refresh，
+      // 避免「过期 token 刷出新过期 token」的循环。
+      if ((config as ExtendedRequestConfig).replayedAfter401) {
+        const expiredMessage = data?.msg || "登录已失效，请重新登录";
+        await redirectToLogin(expiredMessage);
+        return Promise.reject(new HttpError(expiredMessage, ApiStatus.unauthorized));
+      }
+
       // 首次 401：发起 refresh；后续并发 401 入队等待
       if (!isRefreshing) {
         isRefreshing = true;
@@ -390,8 +426,9 @@ request.interceptors.response.use(
           const newToken = Auth.getAccessToken();
           // 重放等待队列中的所有请求
           onRefreshed(newToken);
-          // 用新 token 重试当前请求
+          // 用新 token 重试当前请求（占用该请求唯一一次重放额度）
           config.headers.Authorization = `Bearer ${newToken}`;
+          (config as ExtendedRequestConfig).replayedAfter401 = true;
           return request(config);
         } catch {
           isRefreshing = false;
@@ -411,7 +448,9 @@ request.interceptors.response.use(
 
     // ── 无权限（403）：保持既有分支与文案优先级不变 ──
     if (status === 403) {
-      ElMessage.error(data?.msg || $t("httpMsg.forbidden"));
+      if (!isOvSilentError(error.config?.url)) {
+        ElMessage.error(data?.msg || $t("httpMsg.forbidden"));
+      }
       return Promise.reject(
         new HttpError(data?.msg || $t("httpMsg.forbidden"), ApiStatus.forbidden)
       );
@@ -427,11 +466,16 @@ request.interceptors.response.use(
       (status ? getErrorMessage(status) : "") ||
       $t("httpMsg.requestFailed");
 
-    ElMessage.error(message);
+    if (!isOvSilentError(error.config?.url)) {
+      ElMessage.error(message);
+    }
     return Promise.reject(
       new HttpError(
         message,
-        data?.code === ResultEnum.UNAUTHORIZED ? ApiStatus.unauthorized : status || ApiStatus.error
+        data?.code === ResultEnum.UNAUTHORIZED ? ApiStatus.unauthorized : status || ApiStatus.error,
+        // M13a 评审裁决：携带完整信封，页面（extractTenantApiError 等）在真实 HTTP 422
+        // 等错误下可取到字段级 data（信封 `data` 内的字段错误列表）
+        { data }
       )
     );
   }

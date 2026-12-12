@@ -452,6 +452,191 @@ describe("401 静默续期", () => {
   });
 });
 
+// ────────────── 3b. 401 单次重放上限（DEC-051，M15a.4） ──────────────
+
+describe("401 单次重放上限（DEC-051）", () => {
+  it("重放后的第二个 401 按会话失效处理：redirectToLogin + 拒绝，不再发起新一轮 refresh", async () => {
+    mocks.refreshToken.mockResolvedValue({
+      data: { data: { access_token: "new-token", refresh_token: "new-refresh" } },
+    });
+    mocks.getAccessToken.mockReturnValue("new-token");
+    // 首次 401 → refresh 成功 → 重放 → 第二个 401
+    preset(
+      { kind: "fail", status: 401, data: { code: 10401, msg: "令牌已过期" } },
+      { kind: "fail", status: 401, data: { code: 10401, msg: "令牌已过期" } }
+    );
+
+    const error = await captureError(request.get("/demo"));
+
+    // refresh 只发生一次；重放只发生一次（seenConfigs = 原始 + 重放）
+    expect(mocks.refreshToken).toHaveBeenCalledTimes(1);
+    expect(seenConfigs).toHaveLength(2);
+    expect(mocks.redirectToLogin).toHaveBeenCalledWith("令牌已过期");
+    expect((error as HttpError).code).toBe(401);
+    expect((error as HttpError).message).toBe("令牌已过期");
+  });
+
+  it("重放后的第二个 401 无 msg 时使用固定会话失效文案", async () => {
+    mocks.refreshToken.mockResolvedValue({
+      data: { data: { access_token: "new-token", refresh_token: "new-refresh" } },
+    });
+    mocks.getAccessToken.mockReturnValue("new-token");
+    preset(
+      { kind: "fail", status: 401, data: { code: 10401, msg: "令牌已过期" } },
+      { kind: "fail", status: 401, data: { code: 10401 } }
+    );
+
+    const error = await captureError(request.get("/demo"));
+
+    expect(mocks.redirectToLogin).toHaveBeenCalledWith("登录已失效，请重新登录");
+    expect((error as HttpError).message).toBe("登录已失效，请重新登录");
+  });
+
+  it("401 + 无请求配置 / logout 场景不消耗重放额度（既有分支不变）", async () => {
+    mocks.refreshToken.mockRejectedValue(new Error("refresh 401"));
+
+    preset({ kind: "fail", status: 401, data: { code: 10401 } });
+    const error = await captureError(request.post("/auth/logout"));
+
+    expect(mocks.redirectToLogin).toHaveBeenCalledWith("i18n:httpMsg.unauthorized");
+    expect((error as HttpError).code).toBe(401);
+    expect(mocks.refreshToken).not.toHaveBeenCalled();
+  });
+});
+
+// ────────────── 3c. 422 信封 data 挂载（M13a 评审裁决，M15a.4） ──────────────
+
+describe("422 信封 data 挂载", () => {
+  it("HTTP 422 的 HttpError 携带完整信封（data 可达字段级错误）", async () => {
+    const envelope = {
+      code: 422,
+      msg: "创建团队失败",
+      data: [{ loc: ["body", "name"], msg: "团队名称已存在", type: "value_error" }],
+      status_code: 422,
+      success: false,
+    };
+    preset({ kind: "fail", status: 422, data: envelope });
+
+    const error = (await captureError(request.post("/ov_tenant/"))) as HttpError;
+
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.message).toBe("创建团队失败");
+    expect(error.code).toBe(422);
+    expect(error.data).toEqual(envelope);
+  });
+
+  it("挂载的 data 让 extractTenantApiError 形状 1 分支直接生效（msg + 字段错误）", async () => {
+    const { extractTenantApiError } = await import("@/views/ov/tenant/api-error");
+    const envelope = {
+      code: 422,
+      msg: "创建团队失败",
+      data: [
+        { loc: ["body", "name"], msg: "团队名称已存在", type: "value_error" },
+        { loc: ["body", "owner_contact"], msg: "联系方式格式不正确", type: "value_error" },
+      ],
+      status_code: 422,
+      success: false,
+    };
+    preset({ kind: "fail", status: 422, data: envelope });
+
+    const error = await captureError(request.post("/ov_tenant/"));
+    const extracted = extractTenantApiError(error, "兜底文案");
+
+    expect(extracted.message).toBe("创建团队失败");
+    expect(extracted.fields).toEqual({
+      name: "团队名称已存在",
+      owner_contact: "联系方式格式不正确",
+    });
+  });
+
+  it("其余 HTTP 错误（500）同样携带信封 data，既有语义不变", async () => {
+    const envelope = { code: 4500, msg: "分页查询失败: 连接已断开", data: null };
+    preset({ kind: "fail", status: 500, data: envelope });
+
+    const error = (await captureError(request.get("/demo"))) as HttpError;
+
+    expect(error.message).toBe("分页查询失败: 连接已断开");
+    expect(error.code).toBe(500);
+    expect(error.data).toEqual(envelope);
+  });
+});
+
+// ────────────── 3d. OV 域全局错误 toast 消重（M13c 评审裁决，M15a.4） ──────────────
+
+describe("OV 域全局错误 toast 消重（页面自展示是唯一通道）", () => {
+  it("OV 域 HTTP 错误（/ov_tenant）不弹全局 toast，仍以 HttpError 携带信封拒绝", async () => {
+    preset({
+      kind: "fail",
+      status: 422,
+      data: { code: 422, msg: "团队名称已存在", data: null, success: false },
+    });
+
+    const error = await captureError(request.post("/ov_tenant/"));
+
+    expect(mocks.error).not.toHaveBeenCalled();
+    expect((error as HttpError).message).toBe("团队名称已存在");
+  });
+
+  it("OV 域业务码错误（HTTP 200 + code≠0）同样静默", async () => {
+    preset({ kind: "fail", status: 200, data: { code: 4090, msg: "该菜单已被其他用户修改" } });
+
+    // 业务码分支的拒绝值是响应对象（信封在 error.data）
+    const error = (await captureError(request.get("/ov_audit/"))) as unknown as {
+      data: ApiResponse;
+    };
+
+    expect(mocks.error).not.toHaveBeenCalled();
+    expect(error.data.msg).toBe("该菜单已被其他用户修改");
+  });
+
+  it("OV 域网络错误静默，页面捕获 Error 自展示", async () => {
+    // 携带 config 以命中 OV URL 判定（真实 axios 网络错误自带 config）
+    const networkError = new AxiosError("Network Error", undefined, {
+      url: "/ov_browse/",
+    } as never);
+    preset({ kind: "throw", error: networkError });
+
+    const error = await captureError(request.get("/ov_browse/"));
+
+    expect(mocks.error).not.toHaveBeenCalled();
+    expect((error as Error).message).toBe("网络连接错误，请检查您的网络设置");
+  });
+
+  it("FA 系统域错误行为不变（仍弹全局 toast）", async () => {
+    preset({ kind: "fail", status: 500, data: { code: 4500, msg: "服务器故障" } });
+
+    const error = await captureError(request.get("/system/user"));
+
+    expect(mocks.error).toHaveBeenCalledWith("服务器故障");
+    expect((error as HttpError).message).toBe("服务器故障");
+  });
+
+  it("豁免端点 /ov_user/me 保留全局 toast（守卫/登录流程的唯一提示出口）", async () => {
+    preset({ kind: "fail", status: 500, data: { code: 4500, msg: "服务端异常" } });
+
+    await captureError(request.get("/ov_user/me"));
+
+    expect(mocks.error).toHaveBeenCalledWith("服务端异常");
+  });
+
+  it("豁免端点 /ov_user/change-password 保留全局 toast（改密页 catch 只留痕）", async () => {
+    preset({ kind: "fail", status: 400, data: { code: 400, msg: "原密码输入错误" } });
+
+    await captureError(request.post("/ov_user/change-password"));
+
+    expect(mocks.error).toHaveBeenCalledWith("原密码输入错误");
+  });
+
+  it("isOvSilentError 纯函数：FA 域 URL 与无 URL 不静默", async () => {
+    const { isOvSilentError } = await import("@/utils/http");
+    expect(isOvSilentError("/system/user")).toBe(false);
+    expect(isOvSilentError(undefined)).toBe(false);
+    expect(isOvSilentError("/ov_tenant/")).toBe(true);
+    expect(isOvSilentError("/ov_user/me")).toBe(false);
+    expect(isOvSilentError("/ov_user/change-password")).toBe(false);
+  });
+});
+
 // ────────────── 4. handleError 与拦截器同口径 ──────────────
 
 describe("handleError（useTable 等使用的导出函数）", () => {

@@ -259,6 +259,10 @@ watch(
 
 const handleSubmit = async () => {
   if (!accountFormRef.value) return;
+  // M12 复审遗留（登录回车防重入）：密码框回车会同时命中输入框与表单两条 submit 路径，
+  // 加载标记必须在任何 await 之前同步置位，后续重复触发一律忽略，保证不并发提交
+  if (loading.value) return;
+  loading.value = true;
 
   try {
     // ElForm 的 validate() 在校验失败且未传回调时会以 invalidFields reject：
@@ -272,8 +276,6 @@ const handleSubmit = async () => {
       isClickPass.value = true;
       return;
     }
-
-    loading.value = true;
 
     await userStore.login(loginForm.value);
 

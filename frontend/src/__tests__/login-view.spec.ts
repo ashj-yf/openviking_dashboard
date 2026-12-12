@@ -236,4 +236,23 @@ describe("OpenViking Dashboard 登录页", () => {
 
     errorSpy.mockRestore();
   });
+
+  it("M15a.4 登录回车防重入：密码框回车（双路径 submit）只并发提交一次", async () => {
+    const { wrapper, pinia } = await mountLoginView();
+    const userStore = useUserStore(pinia);
+    const loginSpy = vi.spyOn(userStore, "login").mockImplementation(async () => {
+      userStore.setLoginStatus(true);
+    });
+
+    await wrapper.find("input[data-testid='login-username']").setValue("ov_admin");
+    const passwordInput = wrapper.find("input[data-testid='login-password']");
+    await passwordInput.setValue("InitPass123!");
+
+    // 密码框回车同时命中输入框 onPasswordKeyup 与表单 @keyup.enter 两条 submit 路径
+    await passwordInput.trigger("keyup.enter");
+
+    // 同一事件循环内的重复触发被 loading 标记挡下：login 只发起一次
+    await flushPromises();
+    expect(loginSpy).toHaveBeenCalledTimes(1);
+  });
 });

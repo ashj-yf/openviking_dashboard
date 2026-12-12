@@ -6,7 +6,7 @@ import { router } from "@/router";
 import { useWorktabStore } from "./worktab.store";
 import { useMenuStore } from "./menu.store";
 import { useConfigStore } from "./config.store";
-import { Auth, setPageTitle, StorageConfig } from "@utils";
+import { Auth, setPageTitle, StorageConfig, isHttpError, ApiStatus } from "@utils";
 import AuthAPI, { type LoginFormData } from "@/api/module_system/auth";
 import OVUserAPI, { type OVMeOut } from "@/api/ov/user";
 import UserAPI from "@/api/module_system/user";
@@ -289,7 +289,21 @@ export const useUserStore = defineStore(
 
       await getUserInfo();
       // 强制改密门禁标记来源：GET /ov_user/me（登录后立即加载，供登录页判断是否跳转改密页）
-      await loadOvMe();
+      // M12 Minor：非 401/403 的失败回滚已存 token（resetAllState），避免用户带着半初始化
+      // 会话落在无出口的 /500；401/403 保留 token 由守卫走登录页落点（ovMeLoadFailed）
+      try {
+        await loadOvMe();
+      } catch (error) {
+        if (
+          !(
+            isHttpError(error) &&
+            (error.code === ApiStatus.unauthorized || error.code === ApiStatus.forbidden)
+          )
+        ) {
+          resetAllState();
+        }
+        throw error;
+      }
       await useConfigStore().getConfig(true);
       setLoginStatus(true);
     }
