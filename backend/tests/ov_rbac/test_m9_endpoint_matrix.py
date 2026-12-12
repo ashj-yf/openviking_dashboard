@@ -44,19 +44,15 @@ _TEAM_ADMIN_ALLOWED = {
 }
 _USER_ALLOWED = {"ov:credential:view", "ov:browse:view"}
 
-#: M9/M11 完成时必须已存在于路由表的操作（tenant 6 + user 12 + credential 4 + audit 2 + overview 3）
+#: M10/M11 完成后对账表内全部操作已实现（tenant 6 + user 12 + credential 4 + audit 2 + overview 3 + browse 15 = 42）
 IMPLEMENTED_OPERATIONS = frozenset(
     (method, path)
     for method, path, _permission in ENDPOINT_PERMISSION_MATRIX
-    if path.startswith(("/ov_tenant", "/ov_user", "/ov_credential", "/ov_audit", "/ov_overview"))
+    if path.startswith(("/ov_tenant", "/ov_user", "/ov_credential", "/ov_audit", "/ov_overview", "/ov_browse"))
 )
 
-#: M10 待交付的操作（已存在则必须一致；M10 简报会把这组升级为「必须存在」）
-PENDING_OPERATIONS = frozenset(
-    (method, path)
-    for method, path, _permission in ENDPOINT_PERMISSION_MATRIX
-    if path.startswith("/ov_browse")
-)
+#: M10/M11 已全部交付：待补清单清空。未来新增 ov_* 操作须在此登记，交付后并入 IMPLEMENTED。
+PENDING_OPERATIONS: frozenset = frozenset()
 
 
 def _collect_auth_permissions(node: Any) -> list[AuthPermission]:
@@ -81,12 +77,12 @@ def _route_map(app: Any) -> dict[tuple[str, str], APIRoute]:
 
 
 def test_route_table_matches_endpoint_matrix(synced_client: TestClient) -> None:
-    """路由表逐条对账：27 个已实现操作必须存在且 AuthPermission 与矩阵一致；待补操作存在则必须一致。"""
+    """路由表逐条对账：42 个已实现操作必须存在且 AuthPermission 与矩阵一致；待补操作存在则必须一致。"""
     routes = _route_map(synced_client.app)
     for method, path, permission in ENDPOINT_PERMISSION_MATRIX:
         route = routes.get((method, path))
         if (method, path) in PENDING_OPERATIONS and route is None:
-            continue  # M10 待交付：缺席可接受，出现则必须一致（断言同下）
+            continue  # 待补清单已清空（M10/M11 全部交付）；若未来 PENDING 登记新操作，缺席可接受（断言同下）
         assert route is not None, f"{method} {path} 应已注册"
         gates = _collect_auth_permissions(route.dependant)
         if permission is None:
@@ -109,18 +105,19 @@ def test_no_unregistered_ov_permissions(synced_client: TestClient) -> None:
 
 
 def test_implemented_operations_present(synced_client: TestClient) -> None:
-    """M11 完成时：tenant 6、user 12、credential 4、audit 2、overview 3 共 27 个操作必须出现在路由表里。"""
+    """M10/M11 完成后：tenant 6、user 12、credential 4、audit 2、overview 3、browse 15 共 42 个操作必须出现在路由表里。"""
     routes = _route_map(synced_client.app)
     missing = [(method, path) for method, path in IMPLEMENTED_OPERATIONS if (method, path) not in routes]
     assert not missing, f"已实现操作在路由表缺失: {missing}"
-    assert len(IMPLEMENTED_OPERATIONS) == 27
+    assert len(IMPLEMENTED_OPERATIONS) == 42
 
 
 def test_pending_operations_documented() -> None:
-    """显式待补清单：browse 15 个操作，由 M10 交付（overview 3 个已随 M11 落地）。"""
-    assert len(PENDING_OPERATIONS) == 15
-    assert sum(1 for _, p in PENDING_OPERATIONS if p.startswith("/ov_browse")) == 15
-    assert sum(1 for _, p in PENDING_OPERATIONS if p.startswith("/ov_overview")) == 0
+    """待补清单已清空：对账表内全部 ov_* 操作随 M10（browse 15）/M11（overview 3）交付并升级为必须存在。
+
+    未来新增 ov_* 操作先在 PENDING_OPERATIONS 登记，交付时并入 IMPLEMENTED_OPERATIONS 并更新本断言。
+    """
+    assert len(PENDING_OPERATIONS) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -244,6 +241,19 @@ def _resolve_request(method: str, path: str, role: str, accounts: dict, targets:
     if path.startswith("/ov_overview"):
         # GET 只读端点：{component} 填白名单内的合法值；越权组合在权限门禁即被拦，路径值不影响 403
         return path.replace("{component}", "queue"), None
+    if path.startswith("/ov_browse"):
+        # M10：15 个 browse 操作的最小合法请求（允许组合的响应码由业务校验决定，
+        # 三角色均不带 key / admin 无 OV 身份 → 409/353 业务错误都算「非权限点拒绝」）
+        if method == "POST":
+            body = {"query": "q"} if path.endswith("/find") else {"pattern": "p", "uri": "viking://user/x"}
+            return path, body
+        if "{skill_name}" in path:
+            return path.replace("{skill_name}", "demo"), None
+        if "{session_id}" in path:
+            return path.replace("{session_id}", "sess-1"), None
+        if "/fs/" in path or "/content/" in path:
+            return f"{path}?uri=viking://user/x", None
+        return path, None
     if path.startswith("/ov_tenant"):
         if path == "/ov_tenant/":
             return path, {} if method == "POST" else None
