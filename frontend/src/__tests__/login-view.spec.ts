@@ -255,4 +255,47 @@ describe("OpenViking Dashboard 登录页", () => {
     await flushPromises();
     expect(loginSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("账密错误时展示统一错误提示、保留用户名且不写入 token（现网 LoginPage 对应用例）", async () => {
+    const { wrapper, pinia } = await mountLoginView();
+    const userStore = useUserStore(pinia);
+    const { HttpError } = await import("@utils");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    // 账密错误 → 真实 userStore.login 在 AuthAPI.login 即被拦截器拒绝（HttpError），
+    // 后端 msg 的统一提示由 FA 系统域拦截器全局 toast 给出（http-error-message.spec
+    // 「FA 系统域错误行为不变（仍弹全局 toast）」已钉住该通道）；本用例断言视图层
+    // 不二次提示、输入保留、token 不落。
+    authMocks.login.mockRejectedValue(new HttpError("用户名或密码错误", 400));
+
+    await wrapper.find("input[data-testid='login-username']").setValue("ov_admin");
+    await wrapper.find("input[data-testid='login-password']").setValue("WrongPass!");
+    await wrapper.find("button[data-testid='login-submit']").trigger("click");
+    await flushPromises();
+
+    // HttpError 分支不触发视图兜底通知（无 [object Object]、无 Unexpected error）
+    expect(ElNotification).not.toHaveBeenCalled();
+    const unexpectedErrors = errorSpy.mock.calls.filter((call) =>
+      String(call[0]).includes("[Login] Unexpected error")
+    );
+    expect(unexpectedErrors).toHaveLength(0);
+    expect((document.body.textContent ?? "")).not.toContain("[object Object]");
+
+    // 保留用户名（失败后表单重挂不清输入）
+    await vi.waitFor(() => {
+      const usernameInput = wrapper.find("input[data-testid='login-username']");
+      expect((usernameInput.element as HTMLInputElement).value).toBe("ov_admin");
+    });
+
+    // 不写入 token、不置登录态与强制改密门禁（login 在 AuthAPI 即失败，未走 setTokens）
+    expect(userStore.isLogin).toBe(false);
+    expect(userStore.accessToken).toBe("");
+    expect(localStorage.getItem("accessToken")).toBeNull();
+    expect(userStore.mustChangePassword).toBe(false);
+
+    // 登录页停留：未被导航走
+    expect(wrapper.find("input[data-testid='login-username']").exists()).toBe(true);
+
+    errorSpy.mockRestore();
+  });
 });

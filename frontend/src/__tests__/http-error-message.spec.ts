@@ -685,3 +685,26 @@ describe("成功路径", () => {
     expect(mocks.success).not.toHaveBeenCalled();
   });
 });
+
+// ────────────── 5. Authorization 头（现网 client.test「存在/无 token」两条的对等移植） ──────────────
+
+describe("Authorization 头注入（请求拦截器）", () => {
+  it("存在 token 时请求自动携带 Authorization: Bearer 头（现网 client.test「存在 token 时附带 Authorization」）", async () => {
+    preset(ok({ code: 0, msg: "ok", data: null }));
+
+    await request.get("/demo");
+
+    expect(seenConfigs).toHaveLength(1);
+    expect(seenConfigs[0]?.headers.Authorization).toBe("Bearer token-1");
+  });
+
+  it("无 token 时不发送 Authorization 头（现网 client.test「无 token 时不发送 Authorization 头」）", async () => {
+    mocks.getAccessToken.mockReturnValue("");
+    preset(ok({ code: 0, msg: "ok", data: null }));
+
+    await request.get("/demo");
+
+    expect(seenConfigs).toHaveLength(1);
+    expect(seenConfigs[0]?.headers.Authorization).toBeUndefined();
+  });
+});
