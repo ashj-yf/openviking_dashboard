@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    BrowseEntriesCard: typeof import('./../views/ov/overview/components/BrowseEntriesCard.vue')['default']
     CliGuideCard: typeof import('./../views/ov/credential/components/CliGuideCard.vue')['default']
     CreateTenantModal: typeof import('./../views/ov/tenant/components/CreateTenantModal.vue')['default']
     DeleteTenantModal: typeof import('./../views/ov/tenant/components/DeleteTenantModal.vue')['default']
@@ -205,16 +206,21 @@ declare module 'vue' {
     FaWatermark: typeof import('./../components/others/fa-watermark/index.vue')['default']
     FaWorkbench: typeof import('./../components/containers/fa-workbench/index.vue')['default']
     FaWorkTab: typeof import('./../layouts/fa-work-tab/index.vue')['default']
+    HealthCard: typeof import('./../views/ov/overview/components/HealthCard.vue')['default']
     JsonDrawer: typeof import('./../views/ov/tenant/components/JsonDrawer.vue')['default']
     JsonPreDrawer: typeof import('./../views/ov/audit/components/JsonPreDrawer.vue')['default']
     Layouts: typeof import('./../layouts/index.vue')['default']
     LocalAuditSection: typeof import('./../views/ov/audit/components/LocalAuditSection.vue')['default']
+    ObserverSection: typeof import('./../views/ov/overview/components/ObserverSection.vue')['default']
     OvAuditSection: typeof import('./../views/ov/audit/components/OvAuditSection.vue')['default']
+    OverviewJsonDrawer: typeof import('./../views/ov/overview/components/OverviewJsonDrawer.vue')['default']
+    OvSummaryCard: typeof import('./../views/ov/overview/components/OvSummaryCard.vue')['default']
     ParamFieldCard: typeof import('./../views/module_system/params/components/ParamFieldCard.vue')['default']
     ParamTabPane: typeof import('./../views/module_system/params/components/ParamTabPane.vue')['default']
     RegenerateOwnKeyDialog: typeof import('./../views/ov/credential/components/RegenerateOwnKeyDialog.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    StatisticCard: typeof import('./../views/ov/overview/components/StatisticCard.vue')['default']
     SyncReportModal: typeof import('./../views/ov/tenant/components/SyncReportModal.vue')['default']
   }
   export interface GlobalDirectives {
