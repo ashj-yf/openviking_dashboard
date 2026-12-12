@@ -370,7 +370,11 @@ export const OVBrowseAPI = {
 /**
  * 下载内容（#42 豁免信封）：后端 StreamResponse 二进制真流式，FA `request` 解析 JSON 信封
  * 不适用——原生 `fetch` + Bearer token 头（token 不进 URL query），返回 Blob 供
- * `URL.createObjectURL` 触发浏览器下载。错误同样解析 `{detail, ov_status}` 形态（F5 口径）。
+ * `URL.createObjectURL` 触发浏览器下载。
+ *
+ * 错误解析（M15a.4a，M10 评审转交）：下载失败时后端返回 FA 业务错误信封
+ * `{code, msg, data, status_code, success}`——`msg` 即错误文案（现网 detail 口径），OV 状态
+ * 标识在 `data.ov_status`（DEC-040 按 HTTP 状态码分支兜底「下载失败（OV {status}）」）。
  */
 export async function contentDownload(uri: string, opts?: BrowseViewOpts): Promise<Blob> {
   const params = new URLSearchParams({ uri });
@@ -394,23 +398,19 @@ export async function contentDownload(uri: string, opts?: BrowseViewOpts): Promi
   if (!response.ok) {
     let message = translate("ovBrowseCommon.downloadFailed", { status: response.status });
     try {
-      const payload = (await response.json()) as { detail?: unknown; ov_status?: unknown };
-      if (typeof payload?.detail === "string" && payload.detail.length > 0) {
-        message = payload.detail;
+      const payload = (await response.json()) as {
+        msg?: unknown;
+        data?: { ov_status?: unknown } | null;
+      };
+      if (typeof payload?.msg === "string" && payload.msg.length > 0) {
+        message = payload.msg;
       } else if (
-        typeof payload?.detail === "object" &&
-        payload.detail !== null &&
-        "message" in payload.detail &&
-        typeof (payload.detail as { message: unknown }).message === "string"
+        typeof payload?.data?.ov_status === "number" ||
+        (typeof payload?.data?.ov_status === "string" && payload.data.ov_status.length > 0)
       ) {
-        message = (payload.detail as { message: string }).message;
-      } else if (
-        typeof payload?.ov_status === "number" ||
-        (typeof payload?.ov_status === "string" && payload.ov_status.length > 0)
-      ) {
-        // F5（现网 B3 评审）：detail 缺失时消费 ov_status，避免只剩裸 HTTP 码。
+        // DEC-040：msg 缺失时消费 data.ov_status，避免只剩裸 HTTP 码
         message = translate("ovBrowseCommon.downloadFailedOvStatus", {
-          status: String(payload.ov_status),
+          status: String(payload.data.ov_status),
         });
       }
     } catch {

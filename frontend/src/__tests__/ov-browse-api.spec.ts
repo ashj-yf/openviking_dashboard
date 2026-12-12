@@ -343,27 +343,35 @@ describe("contentDownload — 裸流式口径（对账表 #42 豁免信封）", 
     expect(init.headers as Record<string, string>).toEqual({});
   });
 
-  it("错误解析 {detail} 文案（409 无 key）", async () => {
+  it("M15a.4a 错误解析 FA 信封 msg（409 OV_KEY_MISSING：msg 即现网 detail 文案）", async () => {
     fetchMock.mockResolvedValue(
       errorResponse(409, {
-        detail: "该账号尚未托管 OpenViking key，请联系管理员重签",
-        ov_status: "OV_KEY_MISSING",
+        code: 409,
+        msg: "该账号尚未托管 OpenViking key，请联系管理员重签",
+        data: { ov_status: "OV_KEY_MISSING" },
+        status_code: 409,
+        success: false,
       }),
     );
 
     await expect(contentDownload("viking://resources/readme.md")).rejects.toThrow("联系管理员重签");
   });
 
-  it("detail 为对象时取 detail.message；detail 缺失消费 ov_status（F5 兜底文案）", async () => {
-    fetchMock.mockResolvedValue(errorResponse(403, { detail: { message: "对象形态错误文案" } }));
-    await expect(contentDownload("viking://resources/readme.md")).rejects.toThrow("对象形态错误文案");
-
-    fetchMock.mockResolvedValue(errorResponse(403, { ov_status: 4033 }));
+  it("msg 缺失时消费 data.ov_status（DEC-040 兜底文案「下载失败（OV {status}）」）", async () => {
+    fetchMock.mockResolvedValue(
+      errorResponse(403, { code: 403, msg: "", data: { ov_status: 4033 }, status_code: 403, success: false }),
+    );
     await expect(contentDownload("viking://resources/readme.md")).rejects.toThrow("下载失败（OV 4033）");
+
+    // 字符串形态的 ov_status 同样消费
+    fetchMock.mockResolvedValue(
+      errorResponse(403, { code: 403, msg: "", data: { ov_status: "OV_LOCKED" }, status_code: 403, success: false }),
+    );
+    await expect(contentDownload("viking://resources/readme.md")).rejects.toThrow("下载失败（OV OV_LOCKED）");
   });
 
-  it("detail / ov_status 均缺失时回退 HTTP 码文案；网络异常给固定文案", async () => {
-    fetchMock.mockResolvedValue(errorResponse(500, {}));
+  it("msg 与 data.ov_status 均缺失时回退 HTTP 码文案；网络异常给固定文案", async () => {
+    fetchMock.mockResolvedValue(errorResponse(500, { code: 500, msg: "", data: null, success: false }));
     await expect(contentDownload("viking://resources/readme.md")).rejects.toThrow("下载失败（500）");
 
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));
