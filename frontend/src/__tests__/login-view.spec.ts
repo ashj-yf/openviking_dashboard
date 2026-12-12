@@ -81,6 +81,16 @@ vi.mock("@/api/module_system/user", () => ({
   },
 }));
 
+// 仅替换 ElNotification 为探针：其余导出保持真实实现（ElForm 校验、ElMessage 等均按真实行为跑）
+vi.mock("element-plus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("element-plus")>();
+  return {
+    ...actual,
+    ElNotification: Object.assign(vi.fn(), actual.ElNotification) as typeof actual.ElNotification,
+  };
+});
+
+import { ElNotification } from "element-plus";
 import LoginView from "@/views/module_system/auth/login/index.vue";
 import { useConfigStore, useUserStore } from "@stores";
 
@@ -197,5 +207,31 @@ describe("OpenViking Dashboard 登录页", () => {
       })
     );
     expect(replaceSpy).toHaveBeenCalledWith({ path: "/change-password" });
+  });
+
+  it("空表单提交：校验失败走提前返回，不弹未知错误通知、不清字段错误、不多发验证码请求", async () => {
+    const { wrapper } = await mountLoginView();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const captchaCallsAfterMount = authMocks.getCaptcha.mock.calls.length;
+
+    await wrapper.find("button[data-testid='login-submit']").trigger("click");
+    await flushPromises();
+    await vi.waitFor(() => expect(wrapper.text()).toContain("请输入账号"));
+
+    // 回归：ElForm validate() 的 reject 若落入 handleSubmit 外层 catch，会走到这里
+    const unexpectedErrors = errorSpy.mock.calls.filter((call) =>
+      String(call[0]).includes("[Login] Unexpected error")
+    );
+    expect(unexpectedErrors).toHaveLength(0);
+    expect(ElNotification).not.toHaveBeenCalled();
+    expect((document.body.textContent ?? "")).not.toContain("[object Object]");
+
+    // formKey++ 会重挂表单清掉字段错误；catch 分支还会多发一次验证码请求
+    expect(wrapper.text()).toContain("请输入账号");
+    expect(wrapper.text()).toContain("请输入密码");
+    expect(authMocks.getCaptcha).toHaveBeenCalledTimes(captchaCallsAfterMount);
+    expect(authMocks.login).not.toHaveBeenCalled();
+
+    errorSpy.mockRestore();
   });
 });

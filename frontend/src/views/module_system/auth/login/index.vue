@@ -261,7 +261,11 @@ const handleSubmit = async () => {
   if (!accountFormRef.value) return;
 
   try {
-    const valid = await accountFormRef.value.validate?.();
+    // ElForm 的 validate() 在校验失败且未传回调时会以 invalidFields reject：
+    // 这里吞掉 reject 走「校验未通过」提前返回，不能落入外层 catch ——
+    // 否则 formKey++ 会重挂表单清掉刚显示的字段错误、多发一次验证码请求，
+    // 且 catch 里的兜底通知会把 invalidFields 对象渲染成 [object Object]
+    const valid = await accountFormRef.value.validate?.()?.catch(() => false);
     if (!valid) return;
 
     if (captchaState.enable && !isPassing.value) {
