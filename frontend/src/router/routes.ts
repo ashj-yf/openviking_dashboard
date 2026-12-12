@@ -16,6 +16,7 @@ import LayoutComponent from "@/layouts/index.vue";
 import RedirectView from "@views/redirect/index.vue";
 import LoginView from "@views/module_system/auth/login/index.vue";
 import ChangePasswordView from "@views/ov/change-password/index.vue";
+import TenantDetailView from "@views/ov/tenant/detail.vue";
 import Exception401 from "@views/exception/401/index.vue";
 import Exception403 from "@views/exception/403/index.vue";
 import Exception404 from "@views/exception/404/index.vue";
@@ -129,6 +130,10 @@ export const ROUTE_PATH_LOGIN_ALT = "/auth/login";
 export const CHANGE_PASSWORD_PATH = "/change-password" as const;
 export const CHANGE_PASSWORD_ROUTE_NAME = "ChangePassword" as const;
 
+/** 团队详情页 path 与 route name（DEC-036：不写菜单行，由静态路由承载，访问由后端 ov:tenant:query 兜底） */
+export const TENANT_DETAIL_PATH = "/tenants/:id" as const;
+export const TENANT_DETAIL_ROUTE_NAME = "TenantDetail" as const;
+
 // ──────── IframeView 组件 ────────
 
 /** iframe 子路由的 Vue 组件 —— 从 IframeRouteManager 获取链接，加载时显示 loading */
@@ -223,13 +228,23 @@ export const staticRoutes: AppRouteRecordRaw[] = [
     meta: { hidden: true, isHideTab: true, title: "500" },
     component: Exception500,
   },
-  // 根 Layout：存放壳层路由（home）
+  // 根 Layout：存放壳层路由（home）与团队详情隐藏页
   {
     path: "/",
     name: ROOT_LAYOUT_ROUTE_NAME,
     redirect: "/home",
     component: LayoutComponent,
-    children: [homeRoute],
+    children: [
+      homeRoute,
+      // 团队详情页：不进菜单、不出现在侧栏（hidden），进入时侧栏高亮 /tenants（activePath）；
+      // 标签页标题先显示静态 key，页面加载后由 detail.vue 以团队显示名或 ID 覆写
+      {
+        path: TENANT_DETAIL_PATH,
+        name: TENANT_DETAIL_ROUTE_NAME,
+        meta: { hidden: true, title: "menus.tenantDetail.title", activePath: "/tenants" },
+        component: TenantDetailView,
+      },
+    ],
   },
   // iframe 外部链接
   {

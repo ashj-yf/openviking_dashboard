@@ -842,6 +842,9 @@
     "changePassword": {
       "title": "修改密码"
     },
+    "tenantDetail": {
+      "title": "团队详情"
+    },
     "register": {
       "title": "注册"
     },

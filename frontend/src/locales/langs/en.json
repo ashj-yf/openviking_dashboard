@@ -842,6 +842,9 @@
     "changePassword": {
       "title": "Change Password"
     },
+    "tenantDetail": {
+      "title": "Tenant Detail"
+    },
     "register": {
       "title": "Register"
     },

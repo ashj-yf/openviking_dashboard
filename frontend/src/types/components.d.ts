@@ -11,7 +11,10 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    CreateTenantModal: typeof import('./../views/ov/tenant/components/CreateTenantModal.vue')['default']
+    DeleteTenantModal: typeof import('./../views/ov/tenant/components/DeleteTenantModal.vue')['default']
     DictDataPanel: typeof import('./../views/module_system/dict/components/DictDataPanel.vue')['default']
+    EditTenantModal: typeof import('./../views/ov/tenant/components/EditTenantModal.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElAside: typeof import('element-plus/es')['ElAside']
     ElAvatar: typeof import('element-plus/es')['ElAvatar']
@@ -201,11 +204,13 @@ declare module 'vue' {
     FaWatermark: typeof import('./../components/others/fa-watermark/index.vue')['default']
     FaWorkbench: typeof import('./../components/containers/fa-workbench/index.vue')['default']
     FaWorkTab: typeof import('./../layouts/fa-work-tab/index.vue')['default']
+    JsonDrawer: typeof import('./../views/ov/tenant/components/JsonDrawer.vue')['default']
     Layouts: typeof import('./../layouts/index.vue')['default']
     ParamFieldCard: typeof import('./../views/module_system/params/components/ParamFieldCard.vue')['default']
     ParamTabPane: typeof import('./../views/module_system/params/components/ParamTabPane.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    SyncReportModal: typeof import('./../views/ov/tenant/components/SyncReportModal.vue')['default']
   }
   export interface GlobalDirectives {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

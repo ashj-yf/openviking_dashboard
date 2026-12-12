@@ -25,6 +25,7 @@ vi.mock("@views/home/index.vue", () => ({ default: { name: "HomePage" } }));
 vi.mock("@views/redirect/index.vue", () => ({ default: { name: "RedirectView" } }));
 vi.mock("@views/module_system/auth/login/index.vue", () => ({ default: { name: "LoginView" } }));
 vi.mock("@views/ov/change-password/index.vue", () => ({ default: { name: "ChangePasswordView" } }));
+vi.mock("@views/ov/tenant/detail.vue", () => ({ default: { name: "TenantDetailView" } }));
 vi.mock("@views/exception/401/index.vue", () => ({ default: { name: "Exception401" } }));
 vi.mock("@views/exception/403/index.vue", () => ({ default: { name: "Exception403" } }));
 vi.mock("@views/exception/404/index.vue", () => ({ default: { name: "Exception404" } }));
@@ -71,14 +72,35 @@ describe("静态路由 — 中间层不挂组件（深度跳级的前提）", ()
     }
   });
 
-  it("壳层仅保留首页（home）：不引入上游 dashboard / fastlink 演示路由", async () => {
+  it("壳层保留首页与团队详情隐藏页：不引入上游 dashboard / fastlink 演示路由", async () => {
     const { staticRoutes, ROOT_LAYOUT_ROUTE_NAME } = await import("@/router/routes");
     for (const name of ["Dashboard", "Fastlink"]) {
       expect(findByName(staticRoutes as AnyRoute[], name), `不应再存在演示路由 "${name}"`).toBeUndefined();
     }
     const root = findByName(staticRoutes as AnyRoute[], ROOT_LAYOUT_ROUTE_NAME)!;
     const childPaths = (root.children ?? []).map((child) => child.path);
-    expect(childPaths).toEqual(["home"]);
+    expect(childPaths).toEqual(["home", "/tenants/:id"]);
+  });
+
+  it("团队详情页是根 Layout 下的隐藏静态子路由（不进菜单，侧栏高亮 /tenants）", async () => {
+    const {
+      staticRoutes,
+      ROOT_LAYOUT_ROUTE_NAME,
+      TENANT_DETAIL_PATH,
+      TENANT_DETAIL_ROUTE_NAME,
+    } = await import("@/router/routes");
+    const root = findByName(staticRoutes as AnyRoute[], ROOT_LAYOUT_ROUTE_NAME)!;
+    const detail = findByName(root.children ?? [], TENANT_DETAIL_ROUTE_NAME);
+    expect(detail, `未找到团队详情路由 "${TENANT_DETAIL_ROUTE_NAME}"`).toBeDefined();
+    expect(detail!.path).toBe(TENANT_DETAIL_PATH);
+    expect(detail!.component, "团队详情页缺少 component").toBeTruthy();
+    // 隐藏：不进菜单；高亮：activePath 指向团队列表；标题：menus 段的静态 key（页面加载后覆写为显示名）
+    expect(detail!.meta?.hidden).toBe(true);
+    expect(detail!.meta?.activePath).toBe("/tenants");
+    expect(detail!.meta?.title).toBe("menus.tenantDetail.title");
+    expect(detail!.meta?.isHideTab, "详情页应出现在工作标签栏").toBeUndefined();
+    // 不出现在根 Layout 之外的顶级静态路由里
+    expect(staticRoutes.find((route) => route.path === TENANT_DETAIL_PATH)).toBeUndefined();
   });
 
   it("强制改密页是与登录页同级的静态独立路由（不挂在 Layout 下，不进菜单与标签栏）", async () => {
