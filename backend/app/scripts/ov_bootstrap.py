@@ -122,9 +122,19 @@ async def _neutralize_seed_accounts(env_admin_username: str) -> None:
 
 
 async def ensure_env_admin_profile(db: AsyncSession, user_id: int) -> bool:
-    """为 ``.env`` 超管准备 OV 身份档案（``ov_user_profile`` 行）。
+    """为 ``.env`` 超管准备 OV 身份档案（``ov_user_profile`` 行，M5 实现）。
 
-    预留：``ov_user_profile`` 表由 OV 用户插件定义，本函数暂不实现，恒返回 ``False``（未做任何事）。
-    返回 ``True`` 表示本次新建了档案。它在 ``sync_env_admin`` 的同步流程末尾被调用，拿到的是超管的 ``user_id``。
+    档案行没有团队与 OV 身份（``tenant_id`` / ``ov_role`` / ``ov_user_id`` 均为空）、
+    ``must_change_password=False``（超管账密以配置文件为权威来源，不走初始改密门禁）。
+    已有档案时幂等跳过。返回 ``True`` 表示本次新建了档案。
+    它在 ``sync_env_admin`` 的同步流程末尾被调用，拿到的是超管的 ``user_id``。
     """
-    return False
+    from app.plugin.module_ov_user.model import OVUserProfile  # 延迟导入：插件模型按需加载
+
+    existing = (
+        (await db.execute(select(OVUserProfile.user_id).where(OVUserProfile.user_id == user_id))).scalars().first()
+    )
+    if existing is not None:
+        return False
+    db.add(OVUserProfile(user_id=user_id, must_change_password=False))
+    return True

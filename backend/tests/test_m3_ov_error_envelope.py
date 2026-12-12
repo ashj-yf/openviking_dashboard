@@ -115,9 +115,12 @@ def test_core_layer_does_not_import_plugins() -> None:
     assert offenders == {}, f"core 层 import 了插件: {offenders}"
 
 
-def test_app_factory_imports_plugin_only_inside_register_exceptions() -> None:
-    """唯一例外：app/__init__.py 只在 register_exceptions() 函数体内延迟导入 OV 插件，模块顶层不导入。"""
-    assert [item.rsplit("@", 1)[1] for item in _plugin_imports(_APP_DIR / "__init__.py")] == ["<module>.register_exceptions"]
+def test_app_factory_imports_plugin_only_inside_allowed_scopes() -> None:
+    """app/__init__.py 顶层不得导入插件：仅允许函数内延迟导入——register_exceptions（M3 OV 处理器）
+    与 lifespan（M5 root client 单例创建 / 停机回收）。"""
+    scopes = [item.rsplit("@", 1)[1] for item in _plugin_imports(_APP_DIR / "__init__.py")]
+    allowed = {"<module>.register_exceptions", "<module>.lifespan"}
+    assert scopes and all(scope in allowed for scope in scopes), f"出现函数外或未登记作用域的插件导入: {scopes}"
 
 
 @pytest.mark.parametrize(("ov_status", "expected_level"), [(401, "WARNING"), (403, "WARNING"), (404, "WARNING"), (422, "WARNING"), (500, "ERROR"), (503, "ERROR")])

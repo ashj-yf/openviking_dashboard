@@ -36,6 +36,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
     from app.scripts.ov_bootstrap import sync_env_admin
 
     await sync_env_admin()
+
+    # OV 管理面客户端是应用级单例（M5.5）：启动时创建一次放 app.state 上，整个进程复用；
+    # 未配置 OPENVIKING_ROOT_KEY 时跳过（相关接口在请求期按 503 拒绝）
+    from app.plugin.module_ov_openviking.dep import create_root_client_singleton
+
+    create_root_client_singleton(app)
+
     await redis_connect(app, status=True)
     logger.info("✅ Redis 连接初始化完成")
     await ParamsService.init_cache(redis=app.state.redis)
@@ -56,6 +63,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
     yield
 
     try:
+        # OV 客户端连接池（应用级单例 + M4 的共享实例）在停机时统一回收
+        from app.plugin.module_ov_openviking.dep import aclose_shared_clients, pop_root_client_singleton
+
+        pop_root_client_singleton(app)
+        await aclose_shared_clients()
         await redis_connect(app, status=False)
         logger.info("✅ redis 连接已关闭")
         await async_engine.dispose()
