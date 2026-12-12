@@ -32,6 +32,18 @@ const outPath = path.join(root, "src", "api", "generated", "api.generated.ts");
  */
 const ENVELOPE_RESPONSE_OVERRIDES = new Set(["POST /system/auth/login"]);
 
+/**
+ * 形状选择覆写（契约语义等价但前端保留更宽形状，M15b.3「union vs 契约 const」条款）：
+ * `OVUserOut.auth_source` 快照声明为 const "local"（D6 首期不迁 LDAP 的阶段性快照形态），
+ * 前端领域模型为 "local" | "ldap" 且视图保留 LDAP 防御分支（M15a 现网 UserActions 移植）。
+ * 生成时保留前端 union，避免类型层收紧使防御分支静态不可达（TS2367）；LDAP 迁移落地、
+ * 契约放宽为真实枚举后重新生成即自然收敛，届时移除本覆写。
+ * 键：组件名.属性名；值：覆写后的 TS 类型表达式。
+ */
+const SHAPE_OVERRIDES = {
+  "OVUserOut.auth_source": '"local" | "ldap"',
+};
+
 // ─────────────────────────── schema → TS 转换 ───────────────────────────
 
 /** JSON Schema `$ref` → 契约组件名（生成物与快照同名，保持逐名对账能力） */
@@ -174,7 +186,9 @@ function emitNamedSchema(name, schema, lines) {
     lines.push(`export interface ${name} {`);
     for (const [key, prop] of Object.entries(schema.properties)) {
       const optional = required.includes(key) ? "" : "?";
-      lines.push(`  ${propKey(key)}${optional}: ${tsType(prop)};`);
+      const override = SHAPE_OVERRIDES[`${name}.${key}`];
+      const propType = override ?? tsType(prop);
+      lines.push(`  ${propKey(key)}${optional}: ${propType};`);
     }
     lines.push("}");
     lines.push("");
@@ -302,6 +316,10 @@ function buildOutput(spec, contractSha256) {
   lines.push(" *    ResponseSchema[OVMeOutSchema]，运行期信封 data.username ✓ 一致）、GET /healthz");
   lines.push(" *    （声明裸 HealthResponse，运行期裸四键 ✓ 一致）、其余 ov_* 端点声明即信封形态");
   lines.push(" *    ✓ 一致——仅 login 需要校正。");
+  lines.push(" * 3. 形状选择（M15b.3「union vs 契约 const」条款，非运行期不一致）：OVUserOut.auth_source");
+  lines.push(" *    快照声明为 const \"local\"（D6 首期不迁 LDAP 的阶段性快照形态），生成时保留前端领域");
+  lines.push(" *    union \"local\" | \"ldap\"——视图保留 LDAP 防御分支（M15a 现网 UserActions 移植），类型层");
+  lines.push(" *    收紧会使防御分支静态不可达；LDAP 落地、契约放宽为真实枚举后重新生成即自然收敛。");
   lines.push(" *");
   lines.push(" * 生成范围：快照全部 42 个 ov_* 操作 + /healthz + 3 个 FA 等价端点（/system/auth/login、");
   lines.push(" * /system/auth/logout、/system/user/current/info）。browse 域 14 端点契约 data 为 Any");

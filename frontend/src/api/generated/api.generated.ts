@@ -17,6 +17,10 @@
  *    ResponseSchema[OVMeOutSchema]，运行期信封 data.username ✓ 一致）、GET /healthz
  *    （声明裸 HealthResponse，运行期裸四键 ✓ 一致）、其余 ov_* 端点声明即信封形态
  *    ✓ 一致——仅 login 需要校正。
+ * 3. 形状选择（M15b.3「union vs 契约 const」条款，非运行期不一致）：OVUserOut.auth_source
+ *    快照声明为 const "local"（D6 首期不迁 LDAP 的阶段性快照形态），生成时保留前端领域
+ *    union "local" | "ldap"——视图保留 LDAP 防御分支（M15a 现网 UserActions 移植），类型层
+ *    收紧会使防御分支静态不可达；LDAP 落地、契约放宽为真实枚举后重新生成即自然收敛。
  *
  * 生成范围：快照全部 42 个 ov_* 操作 + /healthz + 3 个 FA 等价端点（/system/auth/login、
  * /system/auth/logout、/system/user/current/info）。browse 域 14 端点契约 data 为 Any
@@ -332,7 +336,7 @@ export interface OVUserOut {
   id: number;
   username: string;
   role: string;
-  auth_source?: "local";
+  auth_source?: "local" | "ldap";
   is_active: boolean;
   tenant_id?: number | null;
   account_id?: string | null;
