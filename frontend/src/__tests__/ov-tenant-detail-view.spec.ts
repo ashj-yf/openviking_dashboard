@@ -181,6 +181,16 @@ describe("团队详情页（/tenants/:id）", () => {
     expect((wrapper.vm.$route as { matched: { meta: { title?: string } }[] }).matched.at(-1)!.meta.title).toBe("Acme 团队");
   });
 
+  it("显示名为空时标签页标题回退为本地数字 ID，不落 OV account_id", async () => {
+    // worktab store 整体持久化到 localStorage，account_id 是硬约束禁止落盘的敏感字段
+    mocks.get.mockResolvedValue(
+      detailResponse(makeTenantDetail({ id: 2, account_id: "globex", display_name: null }))
+    );
+    await mountDetail("/tenants/2");
+
+    expect(mocks.updateTabTitle).toHaveBeenCalledWith("/tenants/2", "2");
+  });
+
   it("查看原始 JSON 抽屉展示后端对象原文", async () => {
     mocks.get.mockResolvedValue(detailResponse(makeTenantDetail()));
     const { wrapper } = await mountDetail();

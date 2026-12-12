@@ -200,7 +200,9 @@ async function loadDetail(): Promise<void> {
     const response = await OVTenantAPI.get(id);
     detail.value = response.data.data;
     if (detail.value) {
-      syncTitle(detail.value.display_name || detail.value.account_id);
+      // 标签页经 worktab store 持久化，回退标题用本地数字 ID（与 URL 口径一致）；
+      // OV account_id 是硬约束禁止写入 localStorage 的敏感字段，页面正文照现网展示
+      syncTitle(detail.value.display_name || String(id));
     }
   } catch (error) {
     detail.value = null;
