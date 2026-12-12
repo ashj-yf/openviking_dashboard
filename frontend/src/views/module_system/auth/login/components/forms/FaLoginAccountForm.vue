@@ -1,0 +1,160 @@
+<!-- 本地账号密码登录表单（无演示账号填充、无第三方 OAuth、无 LDAP 切换） -->
+<template>
+  <div>
+    <ElForm
+      ref="formRef"
+      :model="loginForm"
+      :rules="rules"
+      :key="formKey"
+      class="login-page-form"
+      :validate-on-rule-change="false"
+      @keyup.enter="$emit('submit')"
+    >
+      <ElFormItem prop="username">
+        <ElInput
+          class="custom-height"
+          v-model.trim="loginForm.username"
+          clearable
+          data-testid="login-username"
+          :placeholder="$t('login.placeholder.username')"
+          :aria-label="$t('login.placeholder.username')"
+        >
+          <template #prefix>
+            <ElIcon><FaSvgIcon icon="ri:user-3-line" /></ElIcon>
+          </template>
+        </ElInput>
+      </ElFormItem>
+
+      <ElTooltip :visible="isCapsLock" :content="$t('login.capsLock')" placement="right">
+        <ElFormItem prop="password">
+          <ElInput
+            class="custom-height"
+            v-model.trim="loginForm.password"
+            type="password"
+            autocomplete="off"
+            show-password
+            clearable
+            data-testid="login-password"
+            :placeholder="$t('login.placeholder.password')"
+            @keyup="onPasswordKeyup"
+            :aria-label="$t('login.placeholder.password')"
+          >
+            <template #prefix>
+              <ElIcon><FaSvgIcon icon="ri:lock-2-line" /></ElIcon>
+            </template>
+          </ElInput>
+        </ElFormItem>
+      </ElTooltip>
+
+      <div class="login-form-tail flex flex-col gap-[1.1rem]">
+        <div v-if="captchaState.enable" class="relative pb-3">
+          <div
+            class="relative z-2 overflow-hidden select-none rounded-lg border border-transparent transition duration-300"
+            :class="{ 'border-(--el-color-danger)!': !isPassing && isClickPass }"
+          >
+            <FaPuzzleCaptcha
+              ref="puzzleRef"
+              :bg-image="captchaState.img_base"
+              :piece-image="captchaState.piece_base"
+              :piece-y="captchaState.piece_y"
+              :piece-width="captchaState.piece_width"
+              :piece-height="captchaState.piece_height"
+              :bg-width="captchaState.bg_width"
+              :bg-height="captchaState.bg_height"
+              :passed="isPassing"
+              :loading="codeLoading"
+              :text="$t('login.puzzleText')"
+              :title-text="$t('login.puzzleTitle')"
+              :success-text="$t('login.sliderSuccessText')"
+              :close-text="$t('common.closeAction')"
+              :entry-text="$t('login.puzzleEntry')"
+              @verify="(pos) => emit('sliderPass', pos)"
+              @request="emit('requestPuzzle')"
+              @refresh="emit('getCaptcha')"
+            />
+          </div>
+          <p
+            class="absolute top-0 z-1 mt-2 px-px text-xs text-(--el-color-danger) transition duration-300"
+            :class="{ 'opacity-0': !isClickPass, 'translate-y-10': !isPassing && isClickPass }"
+          >
+            {{ $t("login.placeholder.slider") }}
+          </p>
+        </div>
+
+        <div class="login-options-row flex items-center justify-between text-sm">
+          <ElCheckbox v-model="loginForm.remember" class="login-remember">
+            {{ $t("login.rememberPwd") }}
+          </ElCheckbox>
+        </div>
+
+        <div>
+          <ElButton
+            class="h-11 w-full rounded-lg! text-base font-medium"
+            type="primary"
+            native-type="button"
+            data-testid="login-submit"
+            :loading="loading"
+            @click="$emit('submit')"
+          >
+            {{ $t("login.btnText") }}
+          </ElButton>
+        </div>
+      </div>
+    </ElForm>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref } from "vue";
+import { ElButton, ElCheckbox, ElForm, ElFormItem, ElIcon, ElInput, ElTooltip } from "element-plus";
+import type { FormInstance, FormRules } from "element-plus";
+import type { CaptchaInfo, LoginFormData } from "@/api/module_system/auth";
+import FaSvgIcon from "@/components/base/fa-svg-icon/index.vue";
+import FaPuzzleCaptcha from "@/components/forms/fa-puzzle-captcha/index.vue";
+
+const loginForm = defineModel<LoginFormData>("loginForm", { required: true });
+
+defineOptions({ name: "FaLoginAccountForm" });
+
+interface Props {
+  rules: FormRules;
+  captchaState: CaptchaInfo;
+  codeLoading: boolean;
+  formKey: number | string;
+  loading: boolean;
+}
+
+defineProps<Props>();
+
+const isPassing = defineModel<boolean>("isPassing", { required: true });
+const isClickPass = defineModel<boolean>("isClickPass", { required: true });
+
+interface Emits {
+  submit: [];
+  getCaptcha: [];
+  sliderPass: [position: number];
+  requestPuzzle: [];
+}
+
+const emit = defineEmits<Emits>();
+
+const formRef = ref<FormInstance>();
+const puzzleRef = ref<{ reset?: () => void; open?: () => void } | null>(null);
+const isCapsLock = ref(false);
+
+function onPasswordKeyup(event: KeyboardEvent) {
+  if (event instanceof KeyboardEvent) {
+    isCapsLock.value = event.getModifierState("CapsLock");
+    if (event.key === "Enter") {
+      emit("submit");
+    }
+  }
+}
+
+defineExpose({
+  validate: () => formRef.value?.validate?.(),
+  clearValidate: () => formRef.value?.clearValidate?.(),
+  resetDragVerify: () => puzzleRef.value?.reset?.(),
+  openPuzzle: () => puzzleRef.value?.open?.(),
+});
+</script>

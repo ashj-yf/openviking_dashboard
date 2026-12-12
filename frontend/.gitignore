@@ -1,4 +1,28 @@
-node_modules/
-dist/
-coverage/
+node_modules
+.DS_Store
+dist
+dist-ssr
 *.local
+.cursorrules
+.history
+
+# Auto-generated files
+.eslintrc-auto-import.json
+
+# Editor directories and files
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.local
+
+stats.html
+.stylelintcache
+.eslintcache
+
+# 根 .gitignore 的通用规则（.env / build/）会连带忽略下列前端路径，这里显式放行：
+#   .env                      —— 通用环境变量（非敏感默认值，Vite 配置依赖）
+#   build/                    —— Vite 构建插件脚本（vite.config.ts 引用）
+!.env
+!build/

@@ -1,0 +1,201 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { createI18n } from "vue-i18n";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import zh from "@/locales/langs/zh.json";
+
+const authMocks = vi.hoisted(() => ({
+  getCaptcha: vi.fn(),
+  sliderComplete: vi.fn(),
+  login: vi.fn(),
+  getConfig: vi.fn(),
+}));
+
+vi.mock("@/router", () => ({
+  HOME_PAGE_PATH: "/home",
+  router: {
+    currentRoute: { value: { path: "/login", fullPath: "/login" } },
+    push: vi.fn(),
+    replace: vi.fn(),
+    resolve: vi.fn((p: string) => ({ path: p, query: {} })),
+  },
+}));
+
+vi.mock("@/router/routes", () => ({
+  CHANGE_PASSWORD_PATH: "/change-password",
+  CHANGE_PASSWORD_ROUTE_NAME: "ChangePassword",
+  ROUTE_PATH_LOGIN_ALT: "/auth/login",
+  IframeRouteManager: {
+    getInstance: () => ({ save: vi.fn(), clear: vi.fn() }),
+  },
+}));
+
+vi.mock("@/api/module_system/auth", () => ({
+  default: {
+    getCaptcha: authMocks.getCaptcha,
+    sliderComplete: authMocks.sliderComplete,
+    login: authMocks.login,
+    refreshToken: vi.fn(),
+    logout: vi.fn(),
+  },
+}));
+
+vi.mock("@/api/module_system/params", () => ({
+  default: {
+    getInitConfig: authMocks.getConfig,
+  },
+}));
+
+vi.mock("@/api/ov/user", () => ({
+  default: {
+    getMe: vi.fn().mockResolvedValue({
+      data: {
+        code: 0,
+        msg: "ok",
+        data: {
+          id: 1,
+          username: "admin",
+          role: "admin",
+          is_active: true,
+          tenant_id: null,
+          account_id: null,
+          ov_user_id: null,
+          ov_role: null,
+          has_ov_key: false,
+          key_synced_at: null,
+          must_change_password: false,
+          is_env_admin: false,
+        },
+      },
+    }),
+    changePassword: vi.fn(),
+  },
+}));
+
+vi.mock("@/api/module_system/user", () => ({
+  default: {
+    getCurrentUserInfo: vi.fn().mockResolvedValue({
+      data: { code: 0, msg: "ok", data: { id: 1, username: "admin", menus: [] } },
+    }),
+  },
+}));
+
+import LoginView from "@/views/module_system/auth/login/index.vue";
+import { useConfigStore, useUserStore } from "@stores";
+
+function createTestI18n() {
+  return createI18n({
+    legacy: false,
+    locale: "zh",
+    fallbackLocale: "zh",
+    messages: { zh },
+  });
+}
+
+async function mountLoginView() {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/login", name: "Login", component: { template: "<div />" } },
+      { path: "/change-password", name: "ChangePassword", component: { template: "<div />" } },
+      { path: "/", name: "Root", component: { template: "<div />" } },
+      { path: "/home", name: "Home", component: { template: "<div />" } },
+    ],
+  });
+  await router.push("/login");
+  await router.isReady();
+
+  const configStore = useConfigStore(pinia);
+  vi.spyOn(configStore, "getConfig").mockResolvedValue(undefined);
+
+  const wrapper = mount(LoginView, {
+    global: {
+      plugins: [pinia, router, createTestI18n()],
+      stubs: {
+        FaAuthTopBar: { template: '<header data-testid="top-bar">OpenViking Dashboard</header>' },
+        FaLoginLeftView: { template: '<div data-testid="left-view">OpenViking Dashboard</div>' },
+        FaLoginCenterBackdrop: { template: "<div />" },
+        FaSvgIcon: { template: "<span />" },
+        FaPuzzleCaptcha: { template: '<div data-testid="puzzle-captcha" />' },
+      },
+    },
+  });
+
+  await flushPromises();
+  return { wrapper, router, pinia };
+}
+
+describe("OpenViking Dashboard 登录页", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    authMocks.getCaptcha.mockResolvedValue({
+      data: {
+        code: 0,
+        msg: "ok",
+        data: { enable: false, key: "", img_base: "", piece_base: "" },
+      },
+    });
+  });
+
+  it("展示 OpenViking Dashboard 标题、账号/密码输入框与提交按钮，不含 LDAP 及演示账号入口", async () => {
+    const { wrapper } = await mountLoginView();
+    const text = wrapper.text();
+    const html = wrapper.html();
+
+    // 品牌标题
+    expect(wrapper.find('[data-testid="login-title"]').text()).toContain("OpenViking Dashboard");
+
+    // 账号、密码输入框与提交按钮存在且默认未自动填充演示账号
+    const usernameInput = wrapper.find("input[data-testid='login-username']");
+    const passwordInput = wrapper.find("input[data-testid='login-password']");
+    const submitBtn = wrapper.find("button[data-testid='login-submit']");
+
+    expect(usernameInput.exists()).toBe(true);
+    expect(passwordInput.exists()).toBe(true);
+    expect(submitBtn.exists()).toBe(true);
+    expect((usernameInput.element as HTMLInputElement).value).toBe("");
+    expect((passwordInput.element as HTMLInputElement).value).toBe("");
+
+    // D6 裁决：严禁包含 LDAP 绑定/登录切换
+    expect(html).not.toMatch(/ldap/i);
+
+    // 严禁包含演示账号快捷按钮、注册/找回密码、第三方 OAuth 与 GitHub/Gitee 外链
+    expect(text).not.toContain("快速选择账号");
+    expect(text).not.toContain("超级管理员");
+    expect(text).not.toContain("忘记密码");
+    expect(text).not.toContain("手机号登录");
+    expect(text).not.toContain("扫码登录");
+    expect(text).not.toContain("注册");
+    expect(html).not.toMatch(/github\.com|gitee\.com/i);
+  });
+
+  it("提交合法凭据且返回 must_change_password=true 时重定向至 /change-password", async () => {
+    const { wrapper, router, pinia } = await mountLoginView();
+    const userStore = useUserStore(pinia);
+    const loginSpy = vi.spyOn(userStore, "login").mockImplementation(async () => {
+      userStore.setMustChangePassword(true);
+      userStore.setLoginStatus(true);
+    });
+    const replaceSpy = vi.spyOn(router, "replace");
+
+    await wrapper.find("input[data-testid='login-username']").setValue("ov_admin");
+    await wrapper.find("input[data-testid='login-password']").setValue("InitPass123!");
+    await wrapper.find("button[data-testid='login-submit']").trigger("click");
+    await flushPromises();
+
+    expect(loginSpy).toHaveBeenCalledTimes(1);
+    expect(loginSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        username: "ov_admin",
+        password: "InitPass123!",
+      })
+    );
+    expect(replaceSpy).toHaveBeenCalledWith({ path: "/change-password" });
+  });
+});

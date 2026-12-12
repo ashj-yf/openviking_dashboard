@@ -1,12 +1,43 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
+    <title>%VITE_APP_TITLE%</title>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OpenViking 管理后台</title>
+    <meta name="description" content="OpenViking Dashboard — 向量知识库与上下文管理平台" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg?v=1" />
+
+    <style>
+      /* 防止 Vue 加载前出现白屏：背景色与主题初始 class 同步 */
+      html {
+        background-color: #fafbfc;
+      }
+
+      html.dark {
+        background-color: #070707;
+      }
+    </style>
+
+    <script>
+      (function () {
+        try {
+          if (typeof Storage === "undefined" || !window.localStorage) {
+            return;
+          }
+
+          const themeType = localStorage.getItem("sys-theme");
+          if (themeType === "dark") {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (e) {
+          console.warn("Failed to apply initial theme:", e);
+        }
+      })();
+    </script>
   </head>
+
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
