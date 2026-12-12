@@ -11,6 +11,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getHealth } from "@/api/ov/health";
+import { Auth } from "@utils/auth";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -59,5 +60,25 @@ describe("getHealth 请求路径（C1 回归锁定）", () => {
     const [url, init] = fetchMock.mock.calls[0]! as [string, RequestInit | undefined];
     expect(url).toBe("/healthz");
     expect(init?.signal).toBe(controller.signal);
+  });
+
+  it("即使 401 也不清 token、无任何会话失效副作用（现网 client.test「/healthz…401 也不清 token、不派 authExpired」对位）", async () => {
+    // 现网断言形态：seed token → 401 → rejects → token 原样 → 无过期事件。
+    // FA 对位：原生 fetch 不经 axios 拦截器，401 静默续期/清 token/redirectToLogin 等
+    // 会话失效副作用在结构上不可达（「不派 authExpired」的 FA 等价不变式 =
+    // 请求仍不带 Authorization 头 + token 与 localStorage 原样 + 仅以 Error 抛出走红点）。
+    Auth.setTokens("jwt-keep", "refresh-keep", true);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ detail: "nope" }), { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getHealth()).rejects.toThrow("healthz responded 401");
+
+    const [, init] = fetchMock.mock.calls[0]! as [string, RequestInit | undefined];
+    expect(new Headers(init?.headers).get("Authorization")).toBeNull();
+    expect(Auth.getAccessToken()).toBe("jwt-keep");
+    // Auth 持久化键为 access_token（utils/auth AUTH_KEYS），断言落盘 token 原样
+    expect(localStorage.getItem("access_token")).toBe("jwt-keep");
   });
 });

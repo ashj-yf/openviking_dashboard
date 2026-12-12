@@ -63,8 +63,8 @@
 | 9 | detail 为字符串时（400/403/404/409）以其为错误文案 | 已覆盖（架构等价）：http-error-message「优先使用后端 msg」系列 6+ 例（500/404/409/4500/403/msg 兜底链）；FA 信封 `msg` 字段承接现网 `detail`，后端 RET.code→HTTP status 收敛后单一事实来源 | 已覆盖 |
 | 10 | detail 为对象时（502 半成品）取 message 文案并保留整个 payload | 合并判定：http-error-message code≠0 展示 msg 系列 ＋ ov-overview-view「extractOverviewErrorMessage 四类出口（HttpError/Error/信封形状/其他值）」＋ ov-user-list-view 502 半成品页面分支（warning 提示、关弹窗、列表待签发行）；FA 后端契约下错误体为 FA 信封，{detail:{message}} 形状由页面 extract*Message 容错链承接 | 已覆盖（合并 + 形状迁移说明） |
 | 11 | 422 校验错误把 loc 末段映射为 fields 字典 | 已覆盖：http-error-message「HTTP 422 的 HttpError 携带完整信封（data 可达字段级错误）」＋「挂载的 data 让 extractTenantApiError 形状 1 分支直接生效」＋ ov-tenant-list-view 422 挂载 3 例（loc 末段挂表单项 / data 空降级 / HTTP 级降级）。M15a.4② 已把信封 data 挂上 HttpError.data（M13a 关切 1 的修复），字段挂载在真实 HTTP 422 下可达 | 已覆盖 |
-| 12 | 网络中断抛出统一兜底文案 | 已覆盖：http-error-message「网络错误（无 response）给出网络提示」＋「OV 域网络错误静默，页面捕获 Error 自展示」＋ extractOverviewErrorMessage「其他值」出口 | 已覆盖（口径差异：OV 域静默由页面就地展示，FA 系统域全局提示，与现网单通道 message.error 等价达成「用户可见错误」） |
-| 13 | 请求 /healthz 且不带 Authorization，即使 401 也不清 token | 已覆盖：ov-health-endpoint 3 例（根路径 /healthz 不拼 /api/v1、公开端点不携带 Authorization 且 token 不进 URL、AbortSignal 透传非 2xx 抛错）；原生 fetch 不经拦截器，401 不触碰 token 的意图由「不走 axios 实例」结构保证 | 已覆盖 |
+| 12 | 网络中断抛出统一兜底文案 | 已覆盖：http-error-message「网络错误（无 response）给出网络提示」断言文案「网络异常，请稍后重试」（现网 client NETWORK_MESSAGE 逐字，M17 定向小修轮对齐拦截器该分支）＋「OV 域网络错误静默，页面捕获 Error 自展示」＋ extractOverviewErrorMessage「其他值」出口 | 已覆盖（兜底文案已对齐现网逐字，提交 sha 见报告定向小修轮；余下通道差异记录保留：OV 域静默由页面就地展示，FA 系统域全局提示） |
+| 13 | 请求 /healthz 且不带 Authorization，即使 401 也不清 token | 已覆盖：ov-health-endpoint 4 例（根路径 /healthz 不拼 /api/v1、公开端点不携带 Authorization 且 token 不进 URL、AbortSignal 透传非 2xx 抛错、**401 也不清 token**——401 后 token 与 localStorage 落盘原样、无会话失效副作用，M17 定向小修轮补的直接用例，对位现网显式断言形态）；原生 fetch 不经拦截器使 401 不触碰 token 为结构保证，401 用例将其落为可观察断言 | 已覆盖 |
 
 ## 4. src/auth/permissions-guard.test.tsx（4 例 → ov-page-gate-guard.spec.ts）
 
@@ -355,3 +355,4 @@
   - `pnpm test`：**Test Files 48 passed (48) / Tests 487 passed (487)**（M15a 后基线 47 文件 483 用例，本任务 +1 文件 +4 用例）
   - `pnpm run build`：✓ built in 1m 1s（exit 0）
 - 四件套复跑（行为缺口补齐后，48 文件 489 用例全绿）：见报告「补齐轮」节原样输出。
+- 定向小修轮（评审 Approved 后，M1/M2/M3）：拦截器网络兜底文案对齐现网逐字（§3-12）、§9-8 合并判定收紧 1 行断言（表单渲染直接断言）、§3-13 补 401 不清 token 直接用例——48 文件 490 用例全绿，见报告「定向小修轮」节。

@@ -185,6 +185,12 @@ describe("强制改密页 (/change-password)", () => {
 
     expect(wrapper.find("[role='alert']").exists()).toBe(false);
     expect(wrapper.text()).toContain("修改密码");
+    // M17 定向小修轮 M2（评审收紧）：非强制且非超管形态下表单照常渲染
+    // （现网「test_change_password_form_still_renders_for_local_user」的直接断言落点）
+    expect(wrapper.find(OLD_PASSWORD).exists()).toBe(true);
+    expect(wrapper.find(NEW_PASSWORD).exists()).toBe(true);
+    expect(wrapper.find(CONFIRM_PASSWORD).exists()).toBe(true);
+    expect(wrapper.find("[data-testid='change-password-submit']").exists()).toBe(true);
   });
 
   it("直接刷新进入时（OV 身份未加载且带 token）由页面补拉 /ov_user/me 还原强制改密态", async () => {

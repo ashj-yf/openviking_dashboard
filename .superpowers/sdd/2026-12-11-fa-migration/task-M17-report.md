@@ -150,3 +150,63 @@ $ cd frontend && pnpm run build
 | `.superpowers/sdd/2026-12-11-fa-migration/task-M17-report.md` | 修改 | 本「补齐轮」节 |
 
 冻结面复核：`frontend/contract/`、`frontend/scripts/contract-check.mjs` 零改动；`backend/`、`upstream/`、`docs/` 零改动。审计表两条对应行（§8-2/§9-6）与总账（§0：已覆盖 211 / 行为缺口 0）已同步。
+
+## 定向小修轮（评审 Approved 后，M1/M2/M3）
+
+评审：`task-M17-review.md`（0C/0I/4Minor，Approved）。控制器裁定做一轮定向小修后收账；M4（登录失败统一文案为分件组合等价）按评审建议维持现状记录备查。开工自查：`git status` 干净，HEAD `095a84a` ✓。
+
+### M1 拦截器网络兜底文案对齐现网（红线项）
+
+- 现网口径：`client.ts` `NETWORK_MESSAGE = "网络异常，请稍后重试"`。FA 拦截器 "Network Error" 分支原为框架既有文案「网络连接错误，请检查您的网络设置」。
+- 实现：`frontend/src/utils/http/index.ts` 该分支改为现网逐字（+注明 M17 对齐来源注释）。grep 全量排查：该文案在 FA 侧共 3 处（拦截器实现 1 处 + http-error-message.spec 断言 2 处），一并更新；FA 系统页共用同一拦截器、现网无对应页面无 parity 诉求，统一现网文案。FA 下载路径（contentDownload）此前已逐字复刻现网文案，未动。
+- 用例：`http-error-message.spec.ts` 两处断言更新为「网络异常，请稍后重试」（「网络错误给出网络提示」+「OV 域网络错误静默」）；审计表 §3-12 同步为「已对齐（提交 sha）」。
+
+### M2 非强制态表单渲染直接断言（评审收紧 1 行）
+
+- `change-password-view.spec.ts`「非强制改密态不渲染告警」用例补 4 行直接断言：三密码字段 + 提交按钮存在——现网「local 用户表单照常渲染」合并判定的断言落点补全（此前由 v-if 结构与强制态回归间接保证）。
+
+### M3 healthRequest 401 不清 token 直接用例
+
+- `ov-health-endpoint.spec.ts` 新增「即使 401 也不清 token、无任何会话失效副作用」：对位现网 client.test 断言形态（seed token → 401 → rejects → token 原样 → 无过期事件）。FA 等价不变式断言：请求仍不带 Authorization 头、`Auth.getAccessToken()` 与 localStorage 落盘键（`access_token`，utils/auth AUTH_KEYS）原样、仅以 Error 抛出走红点——「不派 authExpired」的 FA 对应物（原生 fetch 不经拦截器，无 401 续期/清 token/redirectToLogin 副作用可达）落为可观察断言。初稿断言 localStorage 键名笔误（`accessToken` → 实际 `access_token`）首跑 RED 后修正转绿。
+
+### 定向小修轮门禁输出（原样）
+
+```
+$ cd frontend && pnpm install --frozen-lockfile
+✓ Lockfile passes supply-chain policies (verified 16h ago)
+Lockfile is up to date, resolution step is skipped
+Done in 276ms using pnpm v12.11.2
+
+$ cd frontend && pnpm run type-check
+$ vue-tsc --noEmit
+（无输出，exit 0）
+
+$ cd frontend && pnpm test
+$ vitest run
+
+ Test Files  48 passed (48)
+      Tests  490 passed (490)
+   Start at  07:49:15
+   Duration  50.09s (transform 267.65s, setup 0ms, import 430.03s, tests 80.94s, environment 146.62s)
+
+$ cd frontend && pnpm run build
+✓ built in 1m 21s
+（exit 0）
+```
+
+用例总数：489 → **490**（M3 新增 1 例；M2 为既有用例加断言、M1 为断言更新，计数不变）。
+
+**偶发记录**：首轮全量跑出现 1 次 `fa-table-error.spec.ts` 收集失败（其 2 例计为 skipped，单跑 2/2 通过、全量复跑 490/490 未复现）——并行压力下偶发形态，同 M15a route-invariants 偶发记录口径，与本轮三件改动无交集（该 spec 未被触碰）。
+
+### 定向小修轮改动面（逐文件）
+
+| 文件 | 类型 | 说明 |
+| --- | --- | --- |
+| `frontend/src/utils/http/index.ts` | 修改（+2/−1 行） | M1：网络兜底文案改现网逐字 + 注释 |
+| `frontend/src/__tests__/http-error-message.spec.ts` | 修改（2 处断言） | M1：两处文案断言更新 |
+| `frontend/src/__tests__/change-password-view.spec.ts` | 修改（+6 行） | M2：非强制态表单渲染直接断言 |
+| `frontend/src/__tests__/ov-health-endpoint.spec.ts` | 修改（+24 行） | M3：401 不清 token 直接用例 + Auth import |
+| `frontend/src/__tests__/M17-AUDIT.md` | 修改 | §3-12「已对齐」、§3-13 补 401 用例行、§26 小修轮记录 |
+| `.superpowers/sdd/2026-12-11-fa-migration/task-M17-report.md` | 修改 | 本「定向小修轮」节 |
+
+冻结面复核：`frontend/contract/`、`frontend/scripts/contract-check.mjs`、`backend/`、`upstream/`、`docs/` 零改动；d.ts 行尾噪声已丢弃。

@@ -275,9 +275,9 @@ describe("既有分支行为不变", () => {
 
     const error = await captureError(request.get("/demo"));
 
-    // 既有分支：命中 "Network Error" 给出专用文案（非 i18n key）
-    expect(mocks.error).toHaveBeenCalledWith("网络连接错误，请检查您的网络设置");
-    expect((error as Error).message).toBe("网络连接错误，请检查您的网络设置");
+    // 命中 "Network Error" 给出现网逐字文案（M17 定向小修轮 M1：与现网 client NETWORK_MESSAGE 对齐）
+    expect(mocks.error).toHaveBeenCalledWith("网络异常，请稍后重试");
+    expect((error as Error).message).toBe("网络异常，请稍后重试");
   });
 
   it("Blob 下载错误：code=1 时展示错误体里的 msg（既有分支）", async () => {
@@ -599,7 +599,7 @@ describe("OV 域全局错误 toast 消重（页面自展示是唯一通道）", 
     const error = await captureError(request.get("/ov_browse/"));
 
     expect(mocks.error).not.toHaveBeenCalled();
-    expect((error as Error).message).toBe("网络连接错误，请检查您的网络设置");
+    expect((error as Error).message).toBe("网络异常，请稍后重试");
   });
 
   it("FA 系统域错误行为不变（仍弹全局 toast）", async () => {

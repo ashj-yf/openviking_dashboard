@@ -356,7 +356,8 @@ request.interceptors.response.use(
       } else if (error.message?.includes("timeout")) {
         errorMessage = $t("httpMsg.requestTimeout");
       } else if (error.message?.includes("Network Error")) {
-        errorMessage = "网络连接错误，请检查您的网络设置";
+        // 现网 client.ts NETWORK_MESSAGE 逐字口径（M17 定向小修轮 M1：文案对齐现网）
+        errorMessage = "网络异常，请稍后重试";
       }
 
       console.error("网络请求失败:", error);
