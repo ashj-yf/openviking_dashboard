@@ -13,7 +13,6 @@ import asyncio
 import uuid
 
 import httpx
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 

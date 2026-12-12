@@ -149,12 +149,21 @@ def _build_app(session_factory) -> FastAPI:  # noqa: ANN001
 
 @pytest.fixture(scope="module")
 def synced_env(request) -> Generator[ModuleEnv, None, None]:
-    """种子自举 + 启动对账：本包所有测试模块的基线环境。"""
+    """种子自举 + 启动对账（sync_ov_rbac）：本包所有测试模块的基线环境。"""
     poolclass = NullPool if _TEST_DB_TYPE == "postgres" else None
     engine, session_factory = create_async_engine_and_session(
         _module_db_uri(request.module.__name__), poolclass=poolclass
     )
     asyncio.run(_bootstrap_db(engine, session_factory))
+
+    from app.plugin.ov_rbac import sync_ov_rbac
+
+    async def _sync() -> None:
+        async with session_factory() as db, db.begin():
+            await sync_ov_rbac(db)
+
+    asyncio.run(_sync())
+
     app = _build_app(session_factory)
     with TestClient(app) as client:
         yield ModuleEnv(client=client, engine=engine, session_factory=session_factory)

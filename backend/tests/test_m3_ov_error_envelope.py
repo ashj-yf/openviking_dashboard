@@ -116,10 +116,10 @@ def test_core_layer_does_not_import_plugins() -> None:
 
 
 def test_app_factory_imports_plugin_only_inside_allowed_scopes() -> None:
-    """app/__init__.py 顶层不得导入插件：仅允许函数内延迟导入——register_exceptions（M3 OV 处理器）
-    与 lifespan（M5 root client 单例创建 / 停机回收）。"""
+    """app/__init__.py 顶层不得导入插件：仅允许函数内延迟导入——register_exceptions（M3 OV 处理器）、
+    lifespan（M5 root client 单例创建 / 停机回收）与 register_routers（M11 根路径 /healthz 探活路由挂载）。"""
     scopes = [item.rsplit("@", 1)[1] for item in _plugin_imports(_APP_DIR / "__init__.py")]
-    allowed = {"<module>.register_exceptions", "<module>.lifespan"}
+    allowed = {"<module>.register_exceptions", "<module>.lifespan", "<module>.register_routers"}
     assert scopes and all(scope in allowed for scope in scopes), f"出现函数外或未登记作用域的插件导入: {scopes}"
 
 

@@ -109,6 +109,12 @@ def register_routers(app: FastAPI) -> None:
     from app.api.v1.routers import api_v1
     app.include_router(api_v1)
 
+    # 根路径 /healthz（对账表 #1）：插件发现器会把插件 controller.py 里的 APIRouter 全部
+    # 挂到 /ov_overview 等前缀下，根路径探活只能由应用工厂直接挂载；且必须先于
+    # register_frontend()（它把前端构建产物挂到 /）——路由按注册顺序匹配
+    from app.plugin.module_ov_overview.health import health_router
+    app.include_router(health_router)
+
     from app.core.discover import dynamic_router
     dynamic_router.init_app(app)
 
