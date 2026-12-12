@@ -7,6 +7,8 @@ import re
 import secrets
 import string
 
+import bcrypt
+
 from app.core.logger import logger
 
 _PBKDF2_ALGO = "sha256"
@@ -14,6 +16,10 @@ _PBKDF2_LABEL = "pbkdf2-sha256"
 _PBKDF2_ITERATIONS = 600_000
 _PBKDF2_SALT_LEN = 16
 _PBKDF2_PREFIX = f"${_PBKDF2_LABEL}$"
+
+# 现网存量口令哈希为 bcrypt（旧后端 bcrypt.hashpw 产出），按前缀分派校验；bcrypt 算法只取口令前 72 字节
+_BCRYPT_PREFIXES = ("$2a$", "$2b$", "$2y$")
+_BCRYPT_MAX_PASSWORD_BYTES = 72
 
 _STRONG_PWD_CHARS = string.ascii_letters + string.digits + "!@#$%^&*"
 
@@ -39,13 +45,39 @@ class PwdUtil:
         return await asyncio.to_thread(PwdUtil.hash_password, password)
 
     @staticmethod
-    def verify_password(plain_password: str, password_hash: str) -> bool:
+    def is_bcrypt_hash(password_hash: str | None) -> bool:
+        """判断库中口令哈希是否为现网存量 bcrypt 格式（``$2a$`` / ``$2b$`` / ``$2y$``）。"""
+        return isinstance(password_hash, str) and password_hash.startswith(_BCRYPT_PREFIXES)
+
+    @staticmethod
+    def _verify_bcrypt(plain_password: str, password_hash: str) -> bool:
+        """校验现网存量 bcrypt 哈希（只校验、不重哈希）。
+
+        - bcrypt 算法本身只取口令前 72 字节：显式截断（当前锁定的 bcrypt 版本对超长口令直接抛 ValueError）；
+        - 哈希原样交给 bcrypt：当前锁定的 bcrypt 版本原生接受 ``$2a$`` / ``$2b$`` / ``$2y$`` 前缀，无需改写。
+        """
+        try:
+            return bcrypt.checkpw(plain_password.encode("utf-8")[:_BCRYPT_MAX_PASSWORD_BYTES], password_hash.encode("ascii"))
+        except ValueError as e:
+            # 哈希截断/乱码、非法 salt（Invalid salt）、含非 ASCII 字符（UnicodeEncodeError）都落在 ValueError
+            logger.error(f"bcrypt 口令哈希格式非法，无法校验（该用户需重置密码）: {e}")
+            return False
+
+    @staticmethod
+    def verify_password(plain_password: str, password_hash: str | None) -> bool:
         """校验口令。
 
+        - 按哈希格式分派：现网存量 bcrypt 哈希走 bcrypt 校验，其余走 pbkdf2-sha256。只校验、
+          不自动重哈希——新口令仍由 ``hash_password`` 产出 pbkdf2，用户下次改密自然升级；
         - 使用常量时间比较，避免通过响应耗时逐字节猜测派生密钥；
         - 仅捕获格式类异常，并把异常信息落到日志（静默 False 会掩盖
           哈希格式损坏/算法不匹配，导致用户永远无法登录而无人知晓）。
         """
+        if not password_hash:
+            logger.error("口令哈希为空，无法校验（该用户需重置密码）")
+            return False
+        if PwdUtil.is_bcrypt_hash(password_hash):
+            return PwdUtil._verify_bcrypt(plain_password, password_hash)
         try:
             _, label, iters_str, salt_b64, hash_b64 = password_hash.split("$")
             if label != _PBKDF2_LABEL:
@@ -62,7 +94,7 @@ class PwdUtil:
             return False
 
     @staticmethod
-    async def averify_password(plain_password: str, password_hash: str) -> bool:
+    async def averify_password(plain_password: str, password_hash: str | None) -> bool:
         """verify_password 的异步版本：在线程池中执行派生。
 
         与 ``ahash_password`` 同理，校验同样要跑满哈希里记录的迭代次数，
