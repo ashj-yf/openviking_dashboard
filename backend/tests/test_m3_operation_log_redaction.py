@@ -43,7 +43,7 @@ UPSTREAM_SENSITIVE_KEYS = (
     "authorization",
 )
 REDACTED = "******"
-# 形如 header.payload.signature 的 JWT（仅含 \w 与 -，且不以 = 结尾）
+# 形如 header.payload.signature 的 JWT（三段都只含 \w 与 -）
 JWT_LIKE = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzZXNzaW9uLWlkLTEyMyJ9.c2lnbmF0dXJlLXZhbHVl-LW5vdC1hLXJlYWwta2V5"
 PLAIN_OV_KEY = "plain-ov-user-key-7f3a9c"
 PLAIN_TOKEN = "plain-access-token-91be"
@@ -113,10 +113,10 @@ def _login(client: TestClient) -> dict[str, str]:
 
 @contextmanager
 def _captured_logs(level: str = "WARNING") -> Iterator[list[str]]:
-    """捕获应用日志。
+    """捕获应用日志，连堆栈一起捕获。
 
-    格式带 ``{exception}`` 并开启 diagnose / backtrace：比应用自身的 sink 输出更全，
-    断言「不进日志」时连堆栈（及其中的变量值）一并覆盖。
+    显式带出 ``{exception}`` 并开启 diagnose / backtrace（应用在非 PROD 下的 sink 也是这个设置），
+    断言「不进日志」时连堆栈一并覆盖。
     """
     lines: list[str] = []
     sink_id = logger.add(lambda message: lines.append(str(message)), level=level, format="{level} {name}: {message}\n{exception}", diagnose=True, backtrace=True)
@@ -229,11 +229,31 @@ def test_refresh_bare_refresh_token_is_masked(test_client: TestClient) -> None:
     tokens = _login(test_client)
     resp = test_client.post("/system/auth/token/refresh", json=tokens["refresh_token"])
     assert resp.status_code == 200, resp.text
+    issued = resp.json()["data"]
 
     row = _latest_operation_log(test_client, "POST", "/system/auth/token/refresh")
     assert row is not None, "token/refresh 的操作日志未落库"
     assert tokens["refresh_token"] not in (row["request_payload"] or "")
     assert json.loads(row["request_payload"]) == {"body": REDACTED}
+    # 刷新响应里的新令牌同样不得落库（按敏感键名脱敏）
+    recorded_response = json.loads(row["response_json"])
+    assert recorded_response["data"]["access_token"] == REDACTED
+    assert recorded_response["data"]["refresh_token"] == REDACTED
+    assert issued["access_token"] not in row["response_json"]
+    assert issued["refresh_token"] not in row["response_json"]
+
+
+def test_login_credentials_and_tokens_are_masked_in_operation_log(test_client: TestClient) -> None:
+    """FA 内置登录：请求里的口令与响应里的令牌都不得明文落库（C3 回归）。"""
+    tokens = _login(test_client)
+
+    row = _latest_operation_log(test_client, "POST", "/system/auth/login")
+    assert row is not None, "登录的操作日志未落库"
+    assert json.loads(row["request_payload"])["form"] == {"username": "admin", "password": REDACTED}
+    recorded_response = json.loads(row["response_json"])
+    assert recorded_response["data"]["access_token"] == REDACTED
+    assert recorded_response["data"]["refresh_token"] == REDACTED
+    assert tokens["access_token"] not in row["response_json"]
 
 
 def test_refresh_bare_refresh_token_is_masked_with_api_v1_prefix(test_client: TestClient) -> None:

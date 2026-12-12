@@ -37,7 +37,8 @@ from app.utils.password_util import PwdUtil
 PROBE_IDENTITY = "/m3probe/identity"
 GATE_MSG = "必须先修改初始密码"
 TENANT_FORBIDDEN_MSG = "权限不足：不能访问其他团队的数据"
-WHITELISTED_ROUTES = ("/ov_user/me", "/ov_user/change-password", "/system/auth/logout", "/system/user/current/info")
+NO_TENANT_MSG = "权限不足：当前账号未绑定团队"
+WHITELISTED_ENDPOINTS = ("/ov_user/me", "/ov_user/change-password", "/system/auth/logout", "/system/user/current/info")
 
 ENV_ADMIN_NAME = "m3_env_admin"
 ENV_ADMIN_PASSWORD = "Env-Admin-Pass-9c31"
@@ -111,6 +112,7 @@ def env_admin_unconfigured(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @contextmanager
 def _captured_logs(level: str = "INFO") -> Iterator[list[str]]:
+    """捕获应用日志，连堆栈一起断言（显式带出 {exception}，并开启 diagnose / backtrace）。"""
     lines: list[str] = []
     sink_id = logger.add(lambda message: lines.append(str(message)), level=level, format="{level} {name}: {message}\n{exception}", diagnose=True, backtrace=True)
     try:
@@ -244,16 +246,16 @@ def test_gate_is_the_same_with_api_v1_prefix(test_client: TestClient, stub_ident
     assert test_client.post("/api/v1/system/auth/logout", json=tokens["access_token"], headers=headers).status_code == 200
 
 
-@pytest.mark.parametrize("route_path", WHITELISTED_ROUTES)
-def test_whitelist_matches_route_templates(route_path: str) -> None:
-    """白名单按路由模板匹配：/ov_user 的两个端点要到 M6 才存在，这里直接锁定匹配规则。"""
+@pytest.mark.parametrize("endpoint_path", WHITELISTED_ENDPOINTS)
+def test_whitelist_matches_whitelisted_endpoints(endpoint_path: str) -> None:
+    """白名单按接口路径精确匹配：/ov_user 的两个端点要到 M6 才存在，这里直接锁定匹配规则。"""
     from app.core.dependencies import is_must_change_password_whitelisted
 
-    assert is_must_change_password_whitelisted(route_path) is True
+    assert is_must_change_password_whitelisted(endpoint_path) is True
 
 
 @pytest.mark.parametrize(
-    "route_path",
+    "endpoint_path",
     (
         "/ov_user",
         "/ov_user/",
@@ -264,12 +266,13 @@ def test_whitelist_matches_route_templates(route_path: str) -> None:
         "/system/auth/login",
         "/system/auth/logout/all",
         "/system/user/current/info/update",
+        "/api/v1/system/auth/logout",  # 去前缀是 get_endpoint_path 的职责，匹配器只认不带前缀的路径
     ),
 )
-def test_whitelist_rejects_other_routes(route_path: str) -> None:
+def test_whitelist_rejects_other_endpoints(endpoint_path: str) -> None:
     from app.core.dependencies import is_must_change_password_whitelisted
 
-    assert is_must_change_password_whitelisted(route_path) is False
+    assert is_must_change_password_whitelisted(endpoint_path) is False
 
 
 def test_gate_is_inactive_without_must_change_password(probe_client: TestClient, auth_headers: dict[str, str], stub_identity: Callable[[Any], None]) -> None:
@@ -414,9 +417,10 @@ def test_tenant_scope_matrix() -> None:
     assert tenant_scope(_auth(is_superuser=True)) is None  # 平台管理员不过滤
     assert tenant_scope(_auth(is_superuser=True, tenant_id=9)) is None
     assert tenant_scope(_auth(tenant_id=7)) == 7
-    with pytest.raises(CustomException) as exc_info:
+    with pytest.raises(CustomException) as exc_info:  # 非超管没有团队：无权访问团队数据
         tenant_scope(_auth(tenant_id=None))
     assert exc_info.value.status_code == FORBIDDEN
+    assert exc_info.value.msg == NO_TENANT_MSG
 
 
 def test_assert_tenant_access_matrix() -> None:
@@ -494,7 +498,7 @@ def test_sync_is_idempotent(test_client: TestClient, env_admin_unconfigured: Non
 
 
 def test_sync_refreshes_existing_account(test_client: TestClient, env_admin_unconfigured: None, monkeypatch: pytest.MonkeyPatch, cleanup_env_admin: None) -> None:
-    """已存在则更新：口令、超管位、启用位、未删除位都以 .env 为准；已有的其他角色保留。"""
+    """已存在则更新：口令、超管位、启用位、未删除位都以 .env 为准（含已软删除的同名账号）。"""
     from app.scripts.ov_bootstrap import sync_env_admin
 
     monkeypatch.setattr(settings, "FIRST_ADMIN_USERNAME", ENV_ADMIN_NAME)

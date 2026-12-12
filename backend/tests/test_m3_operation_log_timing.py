@@ -84,7 +84,7 @@ def probe_client(test_client: TestClient) -> TestClient:
 
 @contextmanager
 def _captured_logs(level: str = "WARNING") -> Iterator[list[str]]:
-    """捕获应用日志（格式带 {exception}，连堆栈一起断言）。"""
+    """捕获应用日志，连堆栈一起断言（显式带出 {exception}，并开启 diagnose / backtrace）。"""
     lines: list[str] = []
     sink_id = logger.add(lambda message: lines.append(str(message)), level=level, format="{level} {name}: {message}\n{exception}", diagnose=True, backtrace=True)
     try:
