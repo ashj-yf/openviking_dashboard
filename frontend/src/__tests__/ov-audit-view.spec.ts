@@ -218,18 +218,52 @@ describe("操作审计页（/audit-logs）", () => {
   });
 
   it("3. 选择动作域并输入操作人后查询：请求携带 action 与 actor，并回到第 1 页", async () => {
-    const rows = [
-      makeAuditLog({ id: 1, action: "auth.login.success", actor_name: "root" }),
-      makeAuditLog({ id: 2, action: "tenant.create", actor_name: "root" }),
-      makeAuditLog({ id: 3, action: "tenant.update", actor_name: "boss" }),
-    ];
-    mocks.listLogs.mockImplementation((query: { action?: string }) =>
-      Promise.resolve(
-        paged(query.action ? rows.filter((row) => row.action.startsWith(query.action!)) : rows)
-      )
+    // 先切到第 2 页再提交筛选，「回到第 1 页」由此可被真实区分（非初始页的巧合）。
+    // 过滤结果须跨多页（45 行）：否则 EP 分页器会把越界页自动纠正回 1，掩盖页面是否真的重置。
+    const authRows: AuditLogFixture[] = Array.from({ length: 25 }, (_, index) =>
+      makeAuditLog({
+        id: index + 1,
+        actor_name: index % 2 === 0 ? "root" : "boss",
+        action: "auth.login.success",
+        target_type: null,
+        target_id: null,
+      })
+    );
+    const tenantRows: AuditLogFixture[] = Array.from({ length: 45 }, (_, index) =>
+      makeAuditLog({
+        id: 100 + index,
+        actor_name: "boss",
+        action: "tenant.create",
+        target_type: "tenant",
+        target_id: "acme",
+      })
+    );
+    const rows = [...authRows, ...tenantRows];
+    mocks.listLogs.mockImplementation(
+      (query: { action?: string; actor?: string; page: number; page_size: number }) => {
+        const filtered = rows.filter(
+          (row) =>
+            (!query.action || row.action.startsWith(query.action)) &&
+            (!query.actor || row.actor_name.includes(query.actor))
+        );
+        return Promise.resolve(
+          paged(
+            filtered.slice((query.page - 1) * query.page_size, query.page * query.page_size),
+            filtered.length,
+            query.page,
+            query.page_size
+          )
+        );
+      }
     );
     const wrapper = await mountAuditPage("admin");
     expect(wrapper.text()).toContain("auth.login.success");
+
+    const pageTwo = wrapper.findAll(".el-pager li").find((li) => li.text().trim() === "2");
+    expect(pageTwo).toBeDefined();
+    await pageTwo!.trigger("click");
+    await flushPromises();
+    expect(mocks.listLogs).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
 
     // jsdom 下直接以组件事件驱动筛选控件（现网以 antd canonical 方式操作，意图相同）：
     // 动作域 Select 取第一个（筛选卡片先于分页 sizeChanger 渲染）。
