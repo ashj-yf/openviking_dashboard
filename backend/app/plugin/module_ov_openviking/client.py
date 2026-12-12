@@ -50,10 +50,11 @@ async def aclose_shared_clients() -> None:
 
 
 def _get_ov_config() -> tuple[str, str, float]:
-    """读取 OpenViking 连接配置，返回 ``(base_url, root_api_key, timeout)``。
+    """读取 OpenViking 连接配置，返回 ``(base_url, root_key, timeout)``。
 
-    优先读取 FastapiAdmin 的 ``app.config.setting.settings``；在尚未合并 FA 骨架的
-    隔离环境中回落读取旧配置 ``app.core.config.get_settings()``。
+    优先读取 FastapiAdmin 的 ``app.config.setting.settings``，字段与现网 ``.env`` 同名：
+    ``OPENVIKING_BASE_URL`` / ``OPENVIKING_ROOT_KEY`` / ``HTTP_TIMEOUT_SECONDS``；在尚未
+    合并 FA 骨架的隔离环境中回落读取旧配置 ``app.core.config.get_settings()``。
     """
     try:
         from app.config.setting import settings as fa_settings
@@ -68,8 +69,8 @@ def _get_ov_config() -> tuple[str, str, float]:
         )
     return (
         fa_settings.OPENVIKING_BASE_URL,
-        fa_settings.OPENVIKING_ROOT_API_KEY,
-        float(fa_settings.OPENVIKING_TIMEOUT_SECONDS),
+        fa_settings.OPENVIKING_ROOT_KEY,
+        float(fa_settings.HTTP_TIMEOUT_SECONDS),
     )
 
 
@@ -299,11 +300,11 @@ def root_client() -> OVClient:
         配置了服务端 root key 的 ``OVClient`` 实例。
 
     Raises:
-        OpenVikingError: 未配置 ``OPENVIKING_ROOT_API_KEY`` 时抛出 500。
+        OpenVikingError: 未配置 ``OPENVIKING_ROOT_KEY`` 时抛出 500。
     """
     base_url, root_api_key, timeout = _get_ov_config()
     if not root_api_key.strip():
-        raise OpenVikingError(500, "未配置 OPENVIKING_ROOT_API_KEY")
+        raise OpenVikingError(500, "未配置 OPENVIKING_ROOT_KEY")
     return OVClient(root_api_key, base_url=base_url, timeout=timeout)
 
 

@@ -460,27 +460,31 @@ def test_root_client_raises_500_when_root_api_key_missing(monkeypatch):
         root_client()
 
     assert exc.value.status_code == 500
-    assert exc.value.message == "未配置 OPENVIKING_ROOT_API_KEY"
+    assert exc.value.message == "未配置 OPENVIKING_ROOT_KEY"
 
 
 def test_get_ov_config_prefers_fa_settings(real_ov_config, monkeypatch):
-    """以 stub 模块替换 ``app.config.setting``（不触碰真实 settings 属性、不依赖 legacy 配置）。"""
+    """以 stub 模块替换 ``app.config.setting``（不触碰真实 settings 属性、不依赖 legacy 配置）。
+
+    stub 只提供与现网 ``.env`` 同名的三个字段；超时取 33.0 这一非默认值，证明取自
+    settings 而非硬编码回落。
+    """
     stub = types.ModuleType("app.config.setting")
     stub.settings = types.SimpleNamespace(
         OPENVIKING_BASE_URL="http://ov-fa.test:1933",
-        OPENVIKING_ROOT_API_KEY="fa-root-key-001",
-        OPENVIKING_TIMEOUT_SECONDS=15.0,
+        OPENVIKING_ROOT_KEY="fa-root-key-001",
+        HTTP_TIMEOUT_SECONDS=33.0,
     )
     monkeypatch.setitem(sys.modules, "app.config.setting", stub)
 
-    assert real_ov_config() == ("http://ov-fa.test:1933", "fa-root-key-001", 15.0)
+    assert real_ov_config() == ("http://ov-fa.test:1933", "fa-root-key-001", 33.0)
 
     monkeypatch.setattr(ov_client, "_get_ov_config", real_ov_config)
     client = root_client()
 
     assert client.api_key == "fa-root-key-001"
     assert client.base_url == "http://ov-fa.test:1933"
-    assert client.timeout == 15.0
+    assert client.timeout == 33.0
 
 
 @pytest.mark.asyncio
