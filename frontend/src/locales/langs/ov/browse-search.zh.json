@@ -1,0 +1,22 @@
+{
+  "ovBrowseSearch": {
+    "title": "检索",
+    "modeFind": "语义 find",
+    "modeGrep": "内容 grep",
+    "modeGlob": "文件名 glob",
+    "uriPlaceholder": "检索范围 uri",
+    "uriPrefixError": "uri 须以 viking:// 开头",
+    "findPlaceholder": "输入检索内容",
+    "grepPlaceholder": "内容 grep 关键词",
+    "globPlaceholder": "文件名 glob 模式",
+    "submit": "检索",
+    "advancedToggle": "高级选项",
+    "advancedCollapse": "收起高级选项",
+    "limitPlaceholder": "limit",
+    "scoreThresholdPlaceholder": "score_threshold",
+    "nodeLimitPlaceholder": "node_limit",
+    "advancedNumericError": "高级参数须为数字（score_threshold 取值 0~1）",
+    "noResults": "无命中结果",
+    "personalSpaceTag": "个人空间"
+  }
+}

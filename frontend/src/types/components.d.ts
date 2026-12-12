@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AsUserBar: typeof import('./../views/ov/browse/components/AsUserBar.vue')['default']
     BrowseEntriesCard: typeof import('./../views/ov/overview/components/BrowseEntriesCard.vue')['default']
     CliGuideCard: typeof import('./../views/ov/credential/components/CliGuideCard.vue')['default']
     CreateTenantModal: typeof import('./../views/ov/tenant/components/CreateTenantModal.vue')['default']

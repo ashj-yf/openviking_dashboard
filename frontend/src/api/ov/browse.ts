@@ -31,8 +31,14 @@
  *   （download 的 query 只有 `uri` 与可选 `as_user_id`）。
  */
 import { request, type ExtendedRequestConfig } from "@utils";
-import { $t } from "@/locales";
+import i18n from "@/locales";
 import { useUserStore } from "@stores";
+
+/** vue-i18n 全局 t 的命名参数形态（locales/index.ts 的 $t 只暴露单参签名；contentDownload 文案需插值） */
+const translate = i18n.global.t as unknown as (
+  key: string,
+  named?: Record<string, unknown>
+) => string;
 
 // ────────────── 透传宽形状类型（现网 browse.ts 逐段移植） ──────────────
 
@@ -156,7 +162,7 @@ export interface BrowseSkillDetailParams extends BrowseViewParams {
 /** 把显式参数与代看视角拼成 query 对象；null/undefined 的键一律不出现，空对象归一为 undefined。 */
 function buildQuery(
   params: Record<string, string | number | null | undefined>,
-  opts?: BrowseViewOpts,
+  opts?: BrowseViewParams,
 ): Record<string, string | number> | undefined {
   const query: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(params)) {
@@ -383,10 +389,10 @@ export async function contentDownload(uri: string, opts?: BrowseViewOpts): Promi
       headers,
     });
   } catch {
-    throw new Error($t("ovBrowseCommon.downloadNetworkError"));
+    throw new Error(translate("ovBrowseCommon.downloadNetworkError"));
   }
   if (!response.ok) {
-    let message = $t("ovBrowseCommon.downloadFailed", { status: response.status });
+    let message = translate("ovBrowseCommon.downloadFailed", { status: response.status });
     try {
       const payload = (await response.json()) as { detail?: unknown; ov_status?: unknown };
       if (typeof payload?.detail === "string" && payload.detail.length > 0) {
@@ -403,7 +409,9 @@ export async function contentDownload(uri: string, opts?: BrowseViewOpts): Promi
         (typeof payload?.ov_status === "string" && payload.ov_status.length > 0)
       ) {
         // F5（现网 B3 评审）：detail 缺失时消费 ov_status，避免只剩裸 HTTP 码。
-        message = $t("ovBrowseCommon.downloadFailedOvStatus", { status: String(payload.ov_status) });
+        message = translate("ovBrowseCommon.downloadFailedOvStatus", {
+          status: String(payload.ov_status),
+        });
       }
     } catch {
       // 保留默认错误文案
