@@ -11,45 +11,34 @@
  *
  * 说明：
  * - 路径不带 `VITE_APP_BASE_API` 前缀，由 `request` 的 baseURL 统一补齐；
- * - 类型暂为手写（对齐现网 `api.generated.ts` 的 `OverviewSummaryOut` / `ObserverAggregateOut` /
- *   `ObserverComponentOut`），M15 生成类型落地后替换；
- * - 错误信封 `ErrorResponse` 一并手写：非 200（如 OpenVikingError 的 502）时页面读取 `msg`
- *   呈错，OV 降级信息（200 响应 `data.ov_error`）由 `OverviewSummary.ov_error` 承载。
+ * - 类型层为契约生成类型别名（M15b：`@/api/generated/api.generated` 的 `OverviewSummaryOut` /
+ *   `ObserverAggregateOut` / `ObserverComponentOut`，与后端快照逐名对账），调用函数签名与行为零变化；
+ *   契约对 KPI 字段未给 required 约束（后端带默认值），生成类型相应放宽——页面展示层已按
+ *   `?? "—"` 占位口径消费；
+ * - 错误信封 `ErrorResponse` 保持手写：契约快照不存在 `ErrorResponse` 组件（错误信封由后端
+ *   异常处理器运行期产出，M18 报告 §1.5），页面取 `msg` 呈错，OV 降级信息（200 响应
+ *   `data.ov_error`）由契约 `OverviewSummaryOut.ov_error` 承载。
  */
+import type {
+  ObserverAggregateOut,
+  ObserverComponentOut,
+  OverviewSummaryOut,
+} from "@/api/generated/api.generated";
 import { request } from "@utils";
 
 const API_PATH = "/ov_overview";
 
-/** `GET /ov_overview/summary` 响应 `data`（`OverviewSummaryOut`） */
-export interface OverviewSummary {
-  /** 团队数：仅 admin 恒有值；team_admin 收窄为 null；防御分支显占位不崩 */
-  tenant_count?: number | null;
-  users_total: number;
-  users_active: number;
-  users_disabled: number;
-  /** OV 侧摘要原始 JSON；OV 分节失败时降级为 null */
-  ov_summary?: Record<string, unknown> | null;
-  /** OV 健康数据；OV 分节失败时降级为 null */
-  ov_health?: Record<string, unknown> | null;
-  /** OV 连接错误：非空即「OV 未连接」（此时 ov_health / ov_summary 已降级为 null） */
-  ov_error?: string | null;
-}
+/** `GET /ov_overview/summary` 响应 `data`（契约 `OverviewSummaryOut`，M15b 生成类型别名） */
+export type OverviewSummary = OverviewSummaryOut;
 
-/** observer 单组件聚合项（`ObserverComponentOut`） */
-export interface ObserverComponent {
-  /** 组件原始数据；无数据为 null（配合 error 判定「未知」Tag） */
-  data?: Record<string, unknown> | null;
-  /** 单组件失败降级文案；非空即「异常」 */
-  error?: string | null;
-}
+/** observer 单组件聚合项（契约 `ObserverComponentOut`，M15b 生成类型别名） */
+export type ObserverComponent = ObserverComponentOut;
 
-/** `GET /ov_overview/observer` 响应 `data`（`ObserverAggregateOut`） */
-export interface ObserverAggregate {
-  /** 七组件（queue / models / retrieval / system / vikingdb / filesystem / lock）按原始 key 聚合 */
-  components: Record<string, ObserverComponent>;
-}
+/** `GET /ov_overview/observer` 响应 `data`（契约 `ObserverAggregateOut`，M15b 生成类型别名） */
+export type ObserverAggregate = ObserverAggregateOut;
 
-/** FA 标准错误信封（`ErrorResponse`）：HTTP 层错误经拦截器 reject，页面取 `msg` 呈错 */
+/** FA 标准错误信封（`ErrorResponse`）：HTTP 层错误经拦截器 reject，页面取 `msg` 呈错。
+ *  契约快照无此组件（运行期由异常处理器产出），保持手写（M15b 裁定）。 */
 export interface OVErrorResponse {
   code: number;
   msg: string;
