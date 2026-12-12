@@ -17,11 +17,21 @@ import {
   ROOT_LAYOUT_ROUTE_NAME,
   ROUTE_COMPONENT_LAYOUT,
 } from "./routes";
+import { isViewMissingNode } from "./view-missing";
 
 // ──────── ComponentLoader ────────
 
-/** 页面组件映射表（eager 加载：src/views 及 layouts 下所有 .vue 文件） */
-const pageComponents = import.meta.glob("/src/{views,layouts}/**/*.vue", { eager: true });
+/**
+ * 页面组件映射表（M15a.8 按需加载：懒加载视图，`src/views` 与 `layouts` 下所有 .vue 文件）。
+ *
+ * - 懒加载后表值为「`() => import(...)` 动态导入函数」，Vue Router 原生支持把该函数作为
+ *   路由组件（导航到对应菜单时才拉取视图 chunk）；
+ * - 表的 **key 集合** 与 eager 时代完全一致，`exists` / `hasViewComponent` 的视图存在性
+ *   判断（MenuProcessor 菜单裁剪、RouteTransformer 注册兜底）只查 key，不受影响；
+ * - 布局壳 `layouts/index.vue` 由静态路由直接静态引入，永远在首屏 chunk 内，
+ *   动态菜单引用同一模块（模块缓存去重，不重复加载）。
+ */
+const pageComponents = import.meta.glob("/src/{views,layouts}/**/*.vue");
 
 /**
  * 组件加载器
@@ -29,13 +39,14 @@ const pageComponents = import.meta.glob("/src/{views,layouts}/**/*.vue", { eager
  * 职责：把后端菜单里 `component` 字段的字符串路径 → Vue 组件。
  *
  * 后端存的是相对路径如 "system/user/index"，Loader 去 glob 表里匹配对应的 .vue 文件。
+ * 懒加载模式下返回的是动态导入函数（Vue Router 按需拉取视图 chunk）。
  */
 export class ComponentLoader {
-  /** 查找路径对应的 Vue 组件（后端路径 → glob 模块表） */
+  /** 查找路径对应的 Vue 组件（后端路径 → glob 模块表；返回懒加载导入函数或同步占位） */
   load(path: string): any {
     if (!path) return { render: () => null };
     const mod = this.resolveModule(path);
-    if (mod) return (mod as any).default || mod;
+    if (mod) return mod;
     return this.createErrorComponent(path);
   }
 
@@ -66,9 +77,9 @@ export class ComponentLoader {
     return pageComponents[`/src/views/${fallbackPath}.vue`];
   }
 
-  /** Layout 框架组件 */
+  /** Layout 框架组件（懒加载导入函数；模块本体由静态路由静态引入，导入即缓存命中） */
   loadLayout(): any {
-    return (pageComponents["/src/layouts/index.vue"] as any)?.default;
+    return pageComponents["/src/layouts/index.vue"];
   }
 
   /** IframeView 组件 */
@@ -208,16 +219,13 @@ export class RouteTransformer {
   }
 
   /**
-   * 菜单节点声明了视图组件但视图不存在。
+   * 菜单节点声明了视图组件但视图不存在（M15a.5：与 MenuProcessor 共用一份规则）。
    *
-   * 仅针对字符串组件路径（后端菜单的 component_path），外链 / iframe 节点同样以其为准：
-   * 声明了却找不到即视为已裁剪模块的残留。未声明视图的目录、纯外链 / iframe，
-   * 以及前端内置路由的组件对象，都不算缺失。
+   * 仅针对字符串组件路径（后端菜单的 component_path）；iframe / 外链节点不做视图
+   * 存在性检查（路由器从不为它们加载视图组件）。前端内置路由的组件对象不算缺失。
    */
   private isViewMissing(route: AppRouteRecord): boolean {
-    const { component } = route;
-    if (typeof component !== "string" || !component || component === ROUTE_COMPONENT_LAYOUT) return false;
-    return !this.loader.exists(component);
+    return isViewMissingNode(route, (component) => this.loader.exists(component));
   }
 
   /** 取 path 第一段，用于一级菜单去重 */

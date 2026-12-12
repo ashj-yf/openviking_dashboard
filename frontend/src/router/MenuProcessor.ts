@@ -5,6 +5,7 @@ import { useUserStore } from "@stores";
 import { useAppMode } from "@/hooks/core/useAppMode";
 
 import { HOME_MENU_META, ROUTE_COMPONENT_LAYOUT } from "./routes";
+import { isViewMissingNode } from "./view-missing";
 import { MenuTypeEnum } from "@/enums/system/menu.enum";
 
 /**
@@ -217,16 +218,12 @@ export class MenuProcessor {
     return filtered;
   }
 
-  /** 菜单节点声明了视图组件（字符串组件路径）但视图不存在 */
+  /** 菜单节点声明了视图组件（字符串组件路径）但视图不存在（M15a.5：与 route-loader 共用规则） */
   private isViewMissing(
     item: AppRouteRecord,
     hasViewComponent: (component: string) => boolean
   ): boolean {
-    const { component } = item;
-    if (typeof component !== "string" || !component || component === ROUTE_COMPONENT_LAYOUT) {
-      return false;
-    }
-    return !hasViewComponent(component);
+    return isViewMissingNode(item, hasViewComponent);
   }
 
   /** 后端 redirect 指向的节点已被丢弃时清除该 redirect（仅做路径精确匹配，相对/命名跳转交给默认解析兜底） */

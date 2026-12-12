@@ -151,15 +151,56 @@ describe("视图缺失的菜单节点静默丢弃 — 节点级规则", () => {
     expect(result[0]!.redirect).toBe("/m12-redirect/keep");
   });
 
-  it("外链 / iframe 节点声明了不存在的视图：同样丢弃；未声明视图的纯外链 / iframe 保留", async () => {
+  it("iframe / 外链节点不做视图存在性检查（M15a.5）：过期 component_path 不再静默丢弃", async () => {
     const result = await getMenuList([
       page("m12-iframe-gone", "m12_missing/iframe/index", { is_iframe: true, link: "/api/v1/docs" }),
+      page("m12-link-stale", "m12_missing/link/index", { link: "https://example.com" }),
       { title: "外链", type: 2, route_path: "m12-link", component_path: null, link: "https://example.com" },
       { title: "内嵌", type: 2, route_path: "m12-iframe", component_path: null, is_iframe: true, link: "/inside" },
     ]);
 
-    expect(result.map((menu) => menu.path)).toEqual(["/m12-link", "/m12-iframe"]);
-    expect(result[0]!.component).toBeUndefined();
+    // 路由器从不为 iframe / 外链节点加载视图组件（iframe 渲染 IframeView、外链不渲染本地视图），
+    // component_path 存在性检查对这类节点不适用——admin 配置的过期路径不再被静默丢弃
+    expect(result.map((menu) => menu.path)).toEqual([
+      "/m12-iframe-gone",
+      "/m12-link-stale",
+      "/m12-link",
+      "/m12-iframe",
+    ]);
+    expect(result[0]!.component).toBe("/m12_missing/iframe/index");
+    expect(result[2]!.component).toBeUndefined();
+    expect(result[3]!.component).toBeUndefined();
+  });
+});
+
+describe("missing-view 共享规则 isViewMissingNode（M15a.5 去重）", () => {
+  const exists = (component: string) => component === "/exists/ok/index";
+
+  it("字符串组件路径：视图缺失为 true，存在为 false", () => {
+    return import("@/router/view-missing").then(({ isViewMissingNode }) => {
+      expect(isViewMissingNode({ component: "/gone/index", meta: { title: "" } }, exists)).toBe(true);
+      expect(isViewMissingNode({ component: "/exists/ok/index", meta: { title: "" } }, exists)).toBe(false);
+    });
+  });
+
+  it("非字符串 / 空组件 / Layout 占位：不算缺失", () => {
+    return import("@/router/view-missing").then(({ isViewMissingNode }) => {
+      expect(isViewMissingNode({ component: undefined, meta: { title: "" } }, exists)).toBe(false);
+      expect(isViewMissingNode({ component: "", meta: { title: "" } }, exists)).toBe(false);
+      expect(isViewMissingNode({ component: async () => ({}), meta: { title: "" } }, exists)).toBe(false);
+      expect(isViewMissingNode({ component: "/index/index", meta: { title: "" } }, exists)).toBe(false);
+    });
+  });
+
+  it("iframe / 外链节点跳过存在性检查（M15a.5 修正）", () => {
+    return import("@/router/view-missing").then(({ isViewMissingNode }) => {
+      expect(
+        isViewMissingNode({ component: "/gone/index", meta: { title: "", isIframe: true } }, exists)
+      ).toBe(false);
+      expect(isViewMissingNode({ component: "/gone/index", meta: { title: "", link: "https://x" } }, exists)).toBe(
+        false
+      );
+    });
   });
 });
 
@@ -171,7 +212,7 @@ describe("视图缺失的菜单节点静默丢弃 — 上游完整种子菜单",
     const result = await getMenuList(seed);
     const paths = flatten(result).map((menu) => menu.path);
 
-    // 保留的 6 个可复用系统页 + 监控页（params / server / cache 视图未裁剪，随种子保留）
+    // 保留的 6 个可复用系统页 + 监控在线用户页（M9.0 种子裁剪后 server / cache 行已不在种子中）
     for (const kept of [
       "/system/menu",
       "/system/dict",
@@ -180,8 +221,6 @@ describe("视图缺失的菜单节点静默丢弃 — 上游完整种子菜单",
       "/system/user",
       "/system/log",
       "/monitor/online",
-      "/monitor/server",
-      "/monitor/cache",
     ]) {
       expect(paths, `应保留视图存在的页面 ${kept}`).toContain(kept);
     }
@@ -191,7 +230,7 @@ describe("视图缺失的菜单节点静默丢弃 — 上游完整种子菜单",
       expect(paths, `已裁剪的系统子页 ${gone} 不应出现`).not.toContain(gone);
     }
 
-    // 已整体裁剪的模块：AI / 代码生成 / 任务 / 运维 / 接口文档，连同其顶级目录一并消失
+    // 已整体裁剪的模块：AI / 代码生成 / 任务 / 运维 / 接口文档（M9.0 种子裁剪后不再下发）
     for (const prefix of ["/ai", "/generator", "/task", "/ops", "/swagger"]) {
       expect(
         paths.filter((p) => p === prefix || p.startsWith(`${prefix}/`)),
@@ -200,10 +239,12 @@ describe("视图缺失的菜单节点静默丢弃 — 上游完整种子菜单",
     }
     expect(result.map((menu) => menu.path).sort()).toEqual(["/monitor", "/system"]);
 
-    // 结果里的每个页面节点都必须有真实存在的视图（以磁盘为准）
+    // 结果里的每个页面节点都必须有真实存在的视图（以磁盘为准）；
+    // iframe / 外链节点不做视图存在性检查（M15a.5），跳过
     const { existsSync: fileExists } = await import("node:fs");
     for (const menu of flatten(result)) {
       if (typeof menu.component !== "string") continue;
+      if (menu.meta?.isIframe || menu.meta?.link) continue;
       const view = path.resolve(process.cwd(), "src/views", `${menu.component.replace(/^\//, "")}.vue`);
       expect(fileExists(view), `菜单 ${menu.path} 的视图 ${menu.component} 必须存在`).toBe(true);
     }
