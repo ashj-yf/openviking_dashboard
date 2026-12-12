@@ -40,8 +40,9 @@ from app.core.database import create_sync_engine
 _REPO_ROOT = BASE_DIR.parent
 _UPSTREAM_VERSION_DIR = _REPO_ROOT / "upstream" / "fastapiadmin-v3.4.1" / "backend" / "app" / "alembic" / "versions"
 _ENV_PY = BASE_DIR / "app" / "alembic" / "env.py"
-# 基座随库保留的两条上游迁移（DEC-042a）
+# 基座随库保留的两条上游迁移（DEC-042a）+ M5 首条 OV 域迁移（DEC-029）
 _UPSTREAM_REVISION_FILES = ("2026_10_22_2240_e082c18b2f01.py", "2026_11_03_0900_a1b2c3d4e5f6.py")
+OV_DOMAIN_REVISION_FILE = "ac480ef73985_ov_domain_base.py"
 # M2 为通过 ruff 门禁做过的机械修复（UP007 / UP035），逐条如下；除此之外两条迁移必须与上游整文件一致。
 # 每项为 (上游原文, 修复后, 出现次数)
 _M2_RUFF_REWRITES: dict[str, tuple[tuple[str, str, int], ...]] = {
@@ -138,8 +139,12 @@ def test_upstream_migrations_are_preserved(name: str) -> None:
 
 
 def test_no_extra_migration_files_are_committed() -> None:
-    """M3 不提交空的占位迁移：versions/ 下只有 __init__.py 与两条上游迁移。首条真实迁移随 M5 的 tenant 模型产生。"""
-    assert {p.name for p in ALEMBIC_VERSION_DIR.glob("*.py")} == {"__init__.py", *_UPSTREAM_REVISION_FILES}
+    """versions/ 下只有 __init__.py、两条上游迁移与 M5 首条 OV 域迁移（DEC-029 / DEC-042a）。"""
+    assert {p.name for p in ALEMBIC_VERSION_DIR.glob("*.py")} == {
+        "__init__.py",
+        *_UPSTREAM_REVISION_FILES,
+        OV_DOMAIN_REVISION_FILE,
+    }
 
 
 def test_single_head_and_database_is_at_head(test_client: TestClient) -> None:

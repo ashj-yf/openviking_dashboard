@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.testclient import TestClient
-from sqlalchemy import Boolean, Column, Integer, String, Table, delete, func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -343,33 +343,30 @@ def test_auth_schema_new_fields_default_values() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_load_ov_identity_returns_none_when_table_missing() -> None:
+async def test_load_ov_identity_returns_none_when_table_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.plugin.module_ov_user.model  # noqa: F401 - 确保真实模型已注册进 metadata（M5 交付）
+    from app.core import ov_identity
     from app.core.ov_identity import load_ov_identity
 
-    assert MappedBase.metadata.tables.get("ov_user_profile") is None
+    # M5 起插件模型已把 ov_user_profile 注册进 metadata；改写读取键名模拟「缺表」场景，
+    # 锁定 load_ov_identity 对不存在表的降级行为（返回 None，不抛错）
+    assert ov_identity.OV_USER_PROFILE_TABLE == "ov_user_profile"
+    monkeypatch.setattr(ov_identity, "OV_USER_PROFILE_TABLE", "ov_user_profile__missing")
     async with async_db_session() as db:
         assert await load_ov_identity(db, 1) is None
 
 
 async def test_load_ov_identity_reads_profile_row_by_column_names() -> None:
-    """按表名取表对象、按列名取数：表由 M6 的插件定义，这里用同形的临时表锁定这条字符串契约（DEC-027）。"""
+    """按表名取表对象、按列名取数：M5 起契约表由插件模型真实定义，直接用真实表锁定这条字符串契约（DEC-027）。"""
+    import app.plugin.module_ov_user.model  # noqa: F401 - 确保真实模型已注册进 metadata（M5 交付）
     from app.core.ov_identity import OVIdentity, load_ov_identity
 
-    # 登记进 core 读取所用的同一个 metadata（与 M6 插件模型经 ImportUtil 挂进来的方式一致），用例结束即移除
-    table = Table(
-        "ov_user_profile",
-        MappedBase.metadata,
-        Column("user_id", Integer, primary_key=True),
-        Column("tenant_id", Integer, nullable=True),
-        Column("ov_role", String(32), nullable=True),
-        Column("ov_user_id", String(64), nullable=True),
-        Column("must_change_password", Boolean, nullable=False, default=False),
-    )
+    table = MappedBase.metadata.tables["ov_user_profile"]
     # 内存库每个连接各是一个独立数据库，StaticPool 让建表与查询共用同一个连接
     engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     try:
         async with engine.begin() as conn:
-            await conn.run_sync(table.create)
+            await conn.run_sync(lambda sync_conn: table.create(bind=sync_conn))
             await conn.execute(table.insert().values(user_id=42, tenant_id=7, ov_role="admin", ov_user_id="ovu-42", must_change_password=True))
             await conn.execute(table.insert().values(user_id=43, tenant_id=None, ov_role=None, ov_user_id=None, must_change_password=False))
         async with AsyncSession(engine) as db:
@@ -378,7 +375,6 @@ async def test_load_ov_identity_reads_profile_row_by_column_names() -> None:
             assert await load_ov_identity(db, 404) is None
     finally:
         await engine.dispose()
-        MappedBase.metadata.remove(table)
 
 
 @pytest.mark.parametrize(
@@ -560,7 +556,7 @@ def test_sync_never_logs_the_password(test_client: TestClient, env_admin_unconfi
 
 
 def test_sync_calls_ensure_env_admin_profile_at_the_end(test_client: TestClient, env_admin_unconfigured: None, monkeypatch: pytest.MonkeyPatch, cleanup_env_admin: None) -> None:
-    """ensure_env_admin_profile 留给 M6 实现：本任务内恒返回 False，但在同步流程末尾被调用（拿到的是超管的 user_id）。"""
+    """``ensure_env_admin_profile``（M5 已实现：为超管补档案行）在同步流程末尾被调用（拿到的是超管的 user_id）。"""
     import app.scripts.ov_bootstrap as ov_bootstrap
 
     calls: list[tuple[Any, ...]] = []
@@ -581,10 +577,10 @@ def test_sync_calls_ensure_env_admin_profile_at_the_end(test_client: TestClient,
     assert calls[0][1] == user["id"]
 
 
-async def test_ensure_env_admin_profile_is_a_stub() -> None:
-    from app.scripts.ov_bootstrap import ensure_env_admin_profile
-
-    assert await ensure_env_admin_profile(object(), 1) is False
+# M3 曾在此锁定 ``ensure_env_admin_profile`` 是恒 False 的桩（M5 的行程线）。
+# M5 实现该函数后，桩断言失效并被移除；其行为级用例（幂等建档、无团队/无角色/不须改密）
+# 在 tests/ov_domain/test_tenant_service.py::test_ensure_env_admin_profile_is_idempotent，
+# 调用点与参数由上方 test_sync_calls_ensure_env_admin_profile_at_the_end 继续锁定。
 
 
 def test_sync_disables_other_seed_accounts_in_prod(test_client: TestClient, env_admin_unconfigured: None, monkeypatch: pytest.MonkeyPatch, cleanup_env_admin: None) -> None:
