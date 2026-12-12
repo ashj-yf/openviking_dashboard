@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from collections.abc import Callable, Coroutine
 from typing import Any, TypedDict
@@ -9,28 +10,18 @@ from fastapi.routing import APIRoute
 from app.config.setting import settings
 from app.core.database import async_db_session
 from app.core.logger import logger
+from app.core.request_path import get_endpoint_path
+from app.core.sensitive_keys import SENSITIVE_KEYS
 from app.utils.ip_local_util import get_client_ip
 
-_SENSITIVE_KEYS: set[str] = {
-    "password",
-    "passwd",
-    "old_password",
-    "new_password",
-    "confirm_password",
-    "captcha_key",
-    "token",
-    "access_token",
-    "refresh_token",
-    "api_key",
-    "apikey",
-    "secret",
-    "client_secret",
-    "secret_key",
-    "authorization",
-}
+_SENSITIVE_KEYS = SENSITIVE_KEYS
 _REDACTED = "******"
 # 操作日志记录在请求作用域中的暂存键：路由处组装并脱敏后挂上，冲刷中间件在请求事务结束后取走落库
 OPERATION_LOG_SCOPE_KEY = "ovfa_operation_log"
+# 请求体是裸 JSON 字符串（令牌本身）的端点，按接口路径匹配：带与不带 /api/v1 前缀的请求是同一个路径
+_TOKEN_BODY_ROUTES: frozenset[str] = frozenset({"/system/auth/logout", "/system/auth/token/refresh"})
+# JWT 形态：header.payload.signature 三段，段内只有字母、数字、下划线与连字符
+_JWT_PATTERN = re.compile(r"^eyJ[\w-]+\.[\w-]+\.[\w-]+$")
 
 
 def _redact_sensitive(obj: Any) -> Any:
@@ -40,6 +31,25 @@ def _redact_sensitive(obj: Any) -> Any:
     if isinstance(obj, list):
         return [_redact_sensitive(item) for item in obj]
     return obj
+
+
+def _mask_bare_string_body(endpoint_path: str, value: str) -> str:
+    """顶层裸字符串请求体的屏蔽规则（DEC-019）。
+
+    - 令牌端点（登出、刷新令牌）的请求体就是令牌本身，一律屏蔽；
+    - 其余路径上，形如 JWT 的字符串同样屏蔽。
+    ``endpoint_path`` 见 :func:`app.core.request_path.get_endpoint_path`。
+    """
+    if endpoint_path in _TOKEN_BODY_ROUTES or _JWT_PATTERN.match(value):
+        return _REDACTED
+    return value
+
+
+def _redact_body(body: Any, endpoint_path: str) -> Any:
+    """请求体脱敏：对象与数组按键名递归脱敏，顶层裸字符串按 :func:`_mask_bare_string_body` 处理。"""
+    if isinstance(body, str):
+        return _mask_bare_string_body(endpoint_path, body)
+    return _redact_sensitive(body)
 
 
 class OperationLogRecord(TypedDict):
@@ -74,6 +84,10 @@ class OperationLogRoute(APIRoute):
     （须随应用注册，见 ``app.register_middlewares``）。
     """
 
+    #: 是否把响应体（脱敏后）写入操作日志；响应体本身含明文凭证的端点应改用
+    #: :class:`NoResponseBodyOperationLogRoute`
+    record_response_body: bool = True
+
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original_route_handler = super().get_route_handler()
 
@@ -98,10 +112,12 @@ class OperationLogRoute(APIRoute):
                 else:
                     payload = await request.body()
                     if payload:
+                        endpoint_path = get_endpoint_path(request)
                         try:
-                            oper_param["body"] = _redact_sensitive(json.loads(payload.decode()))
+                            oper_param["body"] = _redact_body(json.loads(payload.decode()), endpoint_path)
                         except (json.JSONDecodeError, UnicodeDecodeError):
-                            oper_param["body"] = payload.decode("utf-8", errors="ignore")
+                            # 非 JSON 请求体（例如以 text/plain 发送的令牌）按原文记录，同样要过裸字符串屏蔽
+                            oper_param["body"] = _mask_bare_string_body(endpoint_path, payload.decode("utf-8", errors="ignore"))
 
                 if request.path_params:
                     oper_param["path_params"] = dict(request.path_params)
@@ -110,7 +126,7 @@ class OperationLogRoute(APIRoute):
                 if len(log_payload) > 2000:
                     log_payload = "请求参数过长"
 
-                is_json = "application/json" in response.headers.get("Content-Type", "")
+                is_json = self.record_response_body and "application/json" in response.headers.get("Content-Type", "")
                 if is_json:
                     # 响应体同样脱敏：登录/刷新响应含 access_token，明文入库等于 token 泄露
                     try:
@@ -139,3 +155,18 @@ class OperationLogRoute(APIRoute):
             return response
 
         return custom_route_handler
+
+
+class NoResponseBodyOperationLogRoute(OperationLogRoute):
+    """禁响应体落库的操作日志路由：与父类的唯一区别是 ``response_json`` 固定写 ``"{}"``。
+
+    供响应体本身含明文凭证的端点绑定（凭据揭露 / 复制 / 重置、browse 检索等，DEC-009）；
+    请求体照常记录并脱敏，返回给客户端的响应不受影响。
+
+    用法（二选一）::
+
+        router = APIRouter(route_class=NoResponseBodyOperationLogRoute)          # 整个路由器
+        @router.post("/reveal", route_class_override=NoResponseBodyOperationLogRoute)  # 单个端点
+    """
+
+    record_response_body = False
