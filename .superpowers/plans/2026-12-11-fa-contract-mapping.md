@@ -16,7 +16,7 @@
 
 - **内置系统/监控模块**：`upstream/fastapiadmin-v3.4.1/backend/app/api/v1/routers.py` 定义 `DOMAIN_CONTROLLERS`，将 `AuthRouter` (`/auth`)、`UserRouter` (`/user`)、`LogRouter` (`/log`) 等挂在 `/system` 前缀下，将 `OnlineRouter` (`/online`)、`HealthRouter` (`/health`) 等挂在 `/monitor` 前缀下。
 - **插件自动发现**：`upstream/fastapiadmin-v3.4.1/backend/app/core/discover.py:45-70` 扫描 `app/plugin/module_*/**/controller.py`，截去目录前缀 `module_` 得 `suffix`，创建容器路由 `APIRouter(prefix=f"/{suffix}")` 并自动挂载顶层 `APIRouter` 实例；目录无 `module_` 前缀将被静默忽略。
-- **对外 `/api/v1` 前缀**：`upstream/fastapiadmin-v3.4.1/backend/app/config/setting.py:48,409` 设置 `ROOT_PATH: str = "/api/v1"` 并传入 `FastAPI(root_path="/api/v1")`，Nginx（`docker/nginx/nginx.conf:147`）代理 `location /api/v1` 至后端。FastAPI `root_path="/api/v1"` 同时匹配内部路径与 `/api/v1` 前缀路径，在 `app.openapi()` 中 `paths` 键为内部路径、`servers` 声明 `/api/v1`（**M18 `contract-check.mjs` 适配须注意此结构**）。
+- **对外 `/api/v1` 前缀**：`upstream/fastapiadmin-v3.4.1/backend/app/config/setting.py:48,409` 设置 `ROOT_PATH: str = "/api/v1"` 并传入 `FastAPI(root_path="/api/v1")`，Nginx（`docker/nginx/nginx.conf:147`）代理 `location /api/v1` 至后端。FastAPI `root_path="/api/v1"` 同时匹配内部路径与 `/api/v1` 前缀路径：`app.openapi()` 中 `paths` 键均为内部路径（离线直接调用 `app.openapi()` 时 `servers` 为 `None`，通过 HTTP 拉取 `GET /openapi.json` 或 `GET /api/v1/openapi.json` 时 FastAPI 自动注入 `servers: [{"url": "/api/v1"}]`；**M18 `contract-check.mjs` 适配须同时留意离线导出与在线拉取差异**）。
 - **根路径 `/healthz` 保留（红线 #5）**：挂载在根 FastAPI 实例 `@app.get("/healthz")`，Nginx 显式配置 `location = /healthz { proxy_pass http://backend:8001; }` 透传，不经 `/api/v1`、不套信封。
 - **本批次插件目录与前缀约定**：
   - `app/plugin/module_ov_openviking/` → 纯内部 OV 客户端与数据面/管理面封装（无 `controller.py`）
@@ -30,7 +30,7 @@
 
 ### 1.2 响应信封与错误映射（C2 裁决，核自 `response.py` & `exceptions.py`）
 
-- **标准成功信封 `ResponseSchema[T]`**（核自 `upstream/fastapiadmin-v3.4.1/backend/app/common/response.py:56-63`）：
+- **标准成功信封 `ResponseSchema[T]`**（核自 `upstream/fastapiadmin-v3.4.1/backend/app/common/response.py:59-66`）：
   ```json
   {
     "code": 0,
@@ -42,7 +42,7 @@
   ```
   精确字段：`code: int`（默认 `RET.OK.code = 0`）、`msg: str`（默认 `RET.OK.msg = "成功"`）、`data: T | None`、`status_code: int`（默认 `200`）、`success: bool`（默认 `True`）。由 `SuccessResponse(data=..., msg=..., status_code=...)` 输出。
   > 原现网返回 `204 No Content` 的写接口（注销、改密、删团队、重置密码、启停用户、删用户）迁移至 FA 规范后统一返回 HTTP `200` + `ResponseSchema[None]`（`data: null, success: true`）；创建类接口（`POST /ov_tenant`、`POST /ov_user`）保持 HTTP `201` + `ResponseSchema[T]`（`status_code: 201`）。
-- **标准错误信封 `ErrorResponse`**（核自 `response.py:92-113`）：
+- **标准错误信封 `ErrorResponse`**（核自 `response.py:97-118`）：
   ```json
   {
     "code": 1,
@@ -53,7 +53,7 @@
   }
   ```
   - **`OpenVikingError` 专项处理器（M3 必落）**：注册独立 `@app.exception_handler(OpenVikingError)`，返回 `ErrorResponse(msg=exc.message, code=exc.status_code, status_code=exc.status_code, data={"ov_status": exc.status_code})`。
-  - **关键源码陷阱提示（供 M3）**：FA 上游 `custom_exception_handler`（`app/core/exceptions.py:165`）在 `ENVIRONMENT == PROD` 时会强制置 `expose_data = None`！因此 `OpenVikingError` **绝不可**降级复用 `CustomException` 抛出，必须走独立 `OpenVikingError` handler，确保生产环境始终透传 `data={"ov_status": exc.status_code}`。
+  - **关键源码陷阱提示（供 M3）**：FA 上游 `custom_exception_handler`（`app/core/exceptions.py:166-181`，第 180 行）在 `ENVIRONMENT == PROD` 时会强制置 `expose_data = None`！因此 `OpenVikingError` **绝不可**降级复用 `CustomException` 抛出，必须走独立 `OpenVikingError` handler，确保生产环境始终透传 `data={"ov_status": exc.status_code}`。
 - **信封豁免项（仅 2 处）**：
   1. `GET /healthz`：原样 JSON `{status, db, openviking, version}`，HTTP `200`（`db=true`）或 `503`（`db=false`）。
   2. `GET /api/v1/ov_browse/content/download`：`StreamResponse` 二进制真流式透传（`client.stream()` 不落盘），不经 JSON 序列化；若上游 OV 抛 `OpenVikingError` 或视角校验失败，在流启动前仍走 `ErrorResponse`。
@@ -71,7 +71,7 @@
 
 ## 二、全量 44 Paths × 49 Operations 逐条映射对账表
 
-> **说明**：表中「目标 FA 路径」同时给出 **内部路由路径**（`app.openapi()` 键）与 **对外完整路径**（经 `ROOT_PATH="/api/v1"` + Nginx 暴露）。`OperationLogRoute` 在 FA 中默认拦截 `OPERATION_RECORD_METHOD = ["POST", "PUT", "PATCH", "DELETE"]`（核自 `setting.py:176-181`），凡标 **C3 禁响应体落库** 的 `POST` 端点必须脱离 `OperationLogRoute` 响应体采集（如使用 `APIRoute` 或 `NoResponseBodyOperationLogRoute`）。
+> **说明**：表中「目标 FA 路径」同时给出 **内部路由路径**（`app.openapi()` 键）与 **对外完整路径**（经 `ROOT_PATH="/api/v1"` + Nginx 暴露）。`OperationLogRoute` 在 FA 中默认拦截 `OPERATION_RECORD_METHOD = ["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]`（核自 `setting.py:176-183`），凡标 **C3 禁响应体落库** 的 `POST` 端点必须脱离 `OperationLogRoute` 响应体采集（如使用 `APIRoute` 或 `NoResponseBodyOperationLogRoute`）。
 
 | # | 现网 Method + Path | 现网 OperationId / 所属 Router | 分类 | 目标 FA 路径（内部 → 对外） | 响应格式（C2） | 权限点与角色矩阵 | 安全与红线标注（C3/C4/红线 3–5） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -79,7 +79,7 @@
 | 2 | `POST /api/v1/auth/login` | `login_api_v1_auth_login_post` (`api/v1/auth.py`) | **`R`** | `POST /system/auth/login` → `POST /api/v1/system/auth/login`（FA `modules/system/auth/controller.py`） | `ResponseSchema[LoginOutSchema]`（Swagger Referer 返裸模型；`data` 含 `access_token`/`refresh_token`/`token_type`/`expires_in`/`user_info`） | 公开免鉴权 | 请求体改 `application/x-www-form-urlencoded`（`CustomOAuth2PasswordRequestForm`）；写 Redis `user_session` + `sys_login_log`；**M3 须扩展 `PwdUtil` 兼容现网 `bcrypt` 存量哈希**；D6 无 `must_bind`/`bind_token`；`OperationLogRoute` 已脱敏 `password`/`access_token`/`refresh_token` |
 | 3 | `GET /api/v1/auth/me` | `me_api_v1_auth_me_get` (`api/v1/auth.py`) | **`P`** | `GET /ov_user/me` → `GET /api/v1/ov_user/me`（`module_ov_user`；**并行复用** FA `GET /api/v1/system/user/current/info` 加载菜单/权限树） | `ResponseSchema[OVMeOutSchema]`（聚合 `sys_user` + `ov_user_profile` + `is_env_admin`，仅返 `has_ov_key: bool`） | 登录态（`admin` / `team_admin` / `user`） | **不可纯复用依据**：FA `CurrentUserOutSchema` 不含 `role`/`tenant_id`/`account_id`/`ov_user_id`/`ov_role`/`has_ov_key`/`key_synced_at`/`must_change_password`/`is_env_admin`，且 `app/modules/` 零改动。须入 `must_change_password` 改密门禁白名单；永不返密文/明文 key |
 | 4 | `POST /api/v1/auth/change-password` | `change_password_api_v1_auth_change_password_post` (`api/v1/auth.py`) | **`P`** | `POST /ov_user/change-password` → `POST /api/v1/ov_user/change-password`（`module_ov_user`；不以 FA `PUT /system/user/password/change` 替代） | `ResponseSchema[None]`（HTTP 200，原 204） | 登录态（`admin` / `team_admin` / `user`） | **不可纯复用依据**：FA `UserService.change_password` 不清 `ov_user_profile.must_change_password`、无 `is_env_admin` 禁改守卫、不拦新旧相同。须入改密门禁白名单；校验旧密（兼容 bcrypt）、禁新旧同密、禁 `.env` 超管 UI 改密、成功后置 `must_change_password=False`；`OperationLogRoute` 脱敏 `old_password`/`new_password` |
-| 5 | `POST /api/v1/auth/logout` | `logout_api_v1_auth_logout_post` (`api/v1/auth.py`) | **`R`** | `POST /system/auth/logout` → `POST /api/v1/system/auth/logout`（FA `modules/system/auth/controller.py`） | `ResponseSchema[None]`（HTTP 200，原 204） | 登录态（`Depends(get_current_user)`，全角色） | Body 传 `token: str`，服务端真删除 Redis `user_session:{sid}` 与 `refresh_token:{sid}`（优于现网无状态 JWT）；须入改密门禁白名单；`OperationLogRoute` 脱敏 `token` |
+| 5 | `POST /api/v1/auth/logout` | `logout_api_v1_auth_logout_post` (`api/v1/auth.py`) | **`R`** | `POST /system/auth/logout` → `POST /api/v1/system/auth/logout`（FA `modules/system/auth/controller.py`） | `ResponseSchema[None]`（HTTP 200，原 204） | 登录态（`Depends(get_current_user)`，全角色） | 请求体为**裸 JSON 字符串** `"<access_token>"`（`auth/controller.py:85` `payload: Annotated[str, Body()]`，**非** `{"token": "..."}` 对象）；`LoginService.logout()`（`auth/service.py:539-541`）删除 3 个 Redis 键（`access_token:{sid}`、`refresh_token:{sid}`、`user_session:{sid}`，优于现网无状态 JWT）；须入改密门禁白名单；**C3 安全缺口（M3 必补）**：FA 原生 `OperationLogRoute._redact_sensitive()`（`router_class.py:37-41,97`）仅脱敏 `dict` 键而不处理裸字符串，会导致 `/system/auth/logout` 与 `/system/auth/token/refresh` 明文 JWT 以 `{"body": "eyJ..."}` 泄露进 `sys_operation_log.request_payload`，因 `app/modules/` 零改动，M3 须在 `app/core/router_class.py` 对两路径的裸字符串 JWT 请求体做脱敏/禁落明文 |
 | 6 | `POST /api/v1/auth/ldap/bind` | `ldap_bind_api_v1_auth_ldap_bind_post` (`api/v1/auth.py`) | **`S`** | **首期跳过**（远期预留 `module_ov_ldap`：`POST /ov_ldap/bind` → `/api/v1/ov_ldap/bind`） | 首期不实现（远期 `ResponseSchema[None]`） | 远期 `bind_token` 专用鉴权 | **D6 裁决首期不迁 LDAP**，仅保留本地认证；C3 已提前在 `_SENSITIVE_KEYS` 预留 `bind_token` |
 | 7 | `GET /api/v1/auth/ldap-config` | `get_ldap_config_api_v1_auth_ldap_config_get` (`api/v1/auth.py`) | **`S`** | **首期跳过**（远期预留 `module_ov_ldap`：`GET /ov_ldap/config` → `/api/v1/ov_ldap/config`） | 首期不实现（远期 `ResponseSchema[LdapConfigOut]`） | 原 `admin` only（`ov:ldap:manage` 首期不建） | **D6 裁决首期不迁 LDAP**；老库 `ldap_config` 表归档不迁移 |
 | 8 | `PUT /api/v1/auth/ldap-config` | `update_ldap_config_api_v1_auth_ldap_config_put` (`api/v1/auth.py`) | **`S`** | **首期跳过**（远期预留 `module_ov_ldap`：`PUT /ov_ldap/config` → `/api/v1/ov_ldap/config`） | 首期不实现（远期 `ResponseSchema[LdapConfigOut]`） | 原 `admin` only（`ov:ldap:manage` 首期不建） | **D6 裁决首期不迁 LDAP**；C3 已提前在 `_SENSITIVE_KEYS` 预留 `bind_password` |
@@ -122,8 +122,8 @@
 | 45 | `GET /api/v1/browse/sessions/{session_id}/context` | `browse_session_context_api_v1_browse_sessions__session_id__context_get` (`api/v1/browse.py`) | **`P`** | `GET /ov_browse/sessions/{session_id}/context` → `GET /api/v1/ov_browse/sessions/{session_id}/context`（`module_ov_browse`） | `ResponseSchema[Any]` | `ov:browse:view`（`admin` / `team_admin` / `user`） | 红线 #4 代看 + 审计；`0042093` `context.messages[].parts[].text` |
 | 46 | `GET /api/v1/browse/sessions/{session_id}/tool-results` | `browse_session_tool_results_api_v1_browse_sessions__session_id__tool_results_get` (`api/v1/browse.py`) | **`P`** | `GET /ov_browse/sessions/{session_id}/tool-results` → `GET /api/v1/ov_browse/sessions/{session_id}/tool-results`（`module_ov_browse`） | `ResponseSchema[Any]` | `ov:browse:view`（`admin` / `team_admin` / `user`） | 红线 #4 代看 + 审计；`0042093` 解 `{tool_results}` 包装 |
 | 47 | `POST /api/v1/browse/search/find` | `browse_search_find_api_v1_browse_search_find_post` (`api/v1/browse.py`) | **`P`** | `POST /ov_browse/search/find` → `POST /api/v1/ov_browse/search/find`（`module_ov_browse`） | `ResponseSchema[Any]` | `ov:browse:view`（`admin` / `team_admin` / `user`） | 红线 #3：`FindBody` 强制 `extra="forbid"`（未知字段 422；白名单 `query`/`limit`/`score_threshold`/`filter`/`tags`/`level`/`read_content`）；**C3 硬红线：禁响应体落 `sys_operation_log`**；红线 #4 代看 + 审计 |
-| 48 | `POST /api/v1/browse/search/grep` | `browse_search_grep_api_v1_browse_search_grep_post` (`api/v1/browse.py`) | **`P`** | `POST /ov_browse/search/grep` → `POST /api/v1/ov_browse/search/grep`（`module_ov_browse`） | `ResponseSchema[Any]` | `ov:browse:view`（`admin` / `team_admin` / `user`） | 红线 #3：`GrepBody` 强制 `extra="forbid"` + `uri` 匹配 `^viking://`（422）；**C3 硬红线：禁响应体落 `sys_operation_log`**；红线 #4 代看 + 审计 |
-| 49 | `POST /api/v1/browse/search/glob` | `browse_search_glob_api_v1_browse_search_glob_post` (`api/v1/browse.py`) | **`P`** | `POST /ov_browse/search/glob` → `POST /api/v1/ov_browse/search/glob`（`module_ov_browse`） | `ResponseSchema[Any]` | `ov:browse:view`（`admin` / `team_admin` / `user`） | 红线 #3：`GlobBody` 强制 `extra="forbid"` + `uri` 匹配 `^viking://`（422）；**C3 硬红线：禁响应体落 `sys_operation_log`**；红线 #4 代看 + 审计 |
+| 48 | `POST /api/v1/browse/search/grep` | `browse_search_grep_api_v1_browse_search_grep_post` (`api/v1/browse.py`) | **`P`** | `POST /ov_browse/search/grep` → `POST /api/v1/ov_browse/search/grep`（`module_ov_browse`） | `ResponseSchema[Any]` | `ov:browse:view`（`admin` / `team_admin` / `user`） | 红线 #3：`GrepBody` 强制 `extra="forbid"` + `uri` 匹配 `^viking://`（422；白名单 `pattern`/`uri`/`exclude_uri`/`case_insensitive`/`node_limit`/`level_limit`/`tags`/`include_tags`/`before_context`/`after_context`）；**C3 硬红线：禁响应体落 `sys_operation_log`**；红线 #4 代看 + 审计 |
+| 49 | `POST /api/v1/browse/search/glob` | `browse_search_glob_api_v1_browse_search_glob_post` (`api/v1/browse.py`) | **`P`** | `POST /ov_browse/search/glob` → `POST /api/v1/ov_browse/search/glob`（`module_ov_browse`） | `ResponseSchema[Any]` | `ov:browse:view`（`admin` / `team_admin` / `user`） | 红线 #3：`GlobBody` 强制 `extra="forbid"` + `uri` 匹配 `^viking://`（422；白名单 `pattern`/`uri`/`node_limit`/`extra_fields`/`tags`/`include_tags`）；**C3 硬红线：禁响应体落 `sys_operation_log`**；红线 #4 代看 + 审计 |
 
 ---
 
@@ -189,7 +189,7 @@
 
 | 现网接口 | FA 对应内置接口 | 经源码核验的契约缺口 | 最终决策 |
 | --- | --- | --- | --- |
-| `GET /api/v1/auth/me` | `GET /api/v1/system/user/current/info` | `CurrentUserOutSchema`（`app/modules/system/user/schema.py:211-222`）缺少 `role`/`tenant_id`/`account_id`/`ov_user_id`/`ov_role`/`has_ov_key`/`key_synced_at`/`must_change_password`/`is_env_admin`；且 `app/modules/` 零改动 | **双轨协同**：`GET /api/v1/system/user/current/info` 供 FA 壳子加载菜单/权限；新增 `GET /api/v1/ov_user/me`（`P`）返回完整 OV 上下文 |
+| `GET /api/v1/auth/me` | `GET /api/v1/system/user/current/info` | `CurrentUserOutSchema`（`app/modules/system/user/schema.py:240-250`）缺少 `role`/`tenant_id`/`account_id`/`ov_user_id`/`ov_role`/`has_ov_key`/`key_synced_at`/`must_change_password`/`is_env_admin`；且 `app/modules/` 零改动 | **双轨协同**：`GET /api/v1/system/user/current/info` 供 FA 壳子加载菜单/权限；新增 `GET /api/v1/ov_user/me`（`P`）返回完整 OV 上下文 |
 | `POST /api/v1/auth/change-password` | `PUT /api/v1/system/user/password/change` | `UserService.change_password`（`app/modules/system/user/service.py:281-292`）不清 `ov_user_profile.must_change_password`、无 `.env` 超管禁改守卫、不拦新旧相同 | 新增 `POST /api/v1/ov_user/change-password`（`P`），统一承接改密与初始密码门禁解除，前端改密页只调此端点 |
 | `GET /api/v1/audit-logs` & `/audit-logs/ov` | `GET /api/v1/system/log/operation/list` | `OperationLogModel` 无 `action`/`target_type`/`target_id`、`OperationLogQueryParam` 无 `action` 前缀过滤、`OperationLogCRUD` 走 `data_scope` 不可按 `tenant_id` 隔离 `team_admin`、无 OV `/console/audit` 透传 | 新增 `module_ov_audit`（`GET /api/v1/ov_audit/logs` 与 `/ov_audit/ov`，`P`）承接业务语义审计与 OV 审计；平台系统操作/登录日志页并行复用 `system/log/*` |
 
@@ -197,16 +197,17 @@
 
 1. **密码哈希算法不兼容（高危必改项，核自两仓真实源码）**：
    - **现网实现**（`backend/app/core/security.py:12-23`）：使用 **`bcrypt`**（`bcrypt.hashpw(plain.encode(), bcrypt.gensalt())`），库中哈希形态为 `$2b$12$<53-char>`（4 段 `$` 分隔）。
-   - **FA v3.4.1 实现**（`upstream/fastapiadmin-v3.4.1/backend/app/utils/password_util.py:13-61`）：使用标准库 **`pbkdf2-sha256`**（600,000 次迭代，16 字节盐），形态为 `$pbkdf2-sha256$600000$<salt_b64>$<dk_b64>`（5 段 `$` 分隔）。
+   - **FA v3.4.1 实现**（`upstream/fastapiadmin-v3.4.1/backend/app/utils/password_util.py:12-62`）：使用标准库 **`pbkdf2-sha256`**（600,000 次迭代，16 字节盐），形态为 `$pbkdf2-sha256$600000$<salt_b64>$<dk_b64>`（5 段 `$` 分隔）。
    - **直接后果**：FA `LoginService.authenticate_user`（`modules/system/auth/service.py:225`）与 `UserService.change_password` 均调用 `PwdUtil.averify_password()`；该函数按 `split("$")` 强拆 5 段并校验 `label == "pbkdf2-sha256"`，**碰到现网 M19 迁移入 `sys_user.password` 的 `bcrypt` 哈希会直接抛 `ValueError` 并返回 `False`，导致所有存量用户无法登录！**
    - **M3 落地要求（必做）**：
      - 在 `app/utils/password_util.py`（位于 `app/utils/`，不违反 `app/modules/` 零改动红线；M2 `pyproject.toml` 已保留 `bcrypt>=4.2`）的 `PwdUtil.verify_password()` 中增加 `bcrypt` 兼容分支：当 `password_hash.startswith(("$2a$", "$2b$", "$2y$"))` 时调用 `bcrypt.checkpw(plain_password.encode(), password_hash.encode())`；
      - 可选增强：登录验密通过后若命中 bcrypt 分支，可于 `module_ov_user` 改密或登录桥接处透明升级为 `$pbkdf2-sha256$` 哈希（或在 M3 单测锁定双格式验密均通过）；
-     - **口令复杂度差异提示**：FA `PwdUtil.check_password_strength()`（`password_util.py:72-86`）要求至少覆盖「字母 / 数字 / 符号」两类，而现网 `ChangePasswordRequest` 仅约束 `min_length=8, max_length=128`。M3 须明确 `module_ov_user` 改密/建用户口令校验规则，避免现网存量 8 位纯字母/纯数字旧密码无法通过 `old_password` 校验（FA `UserChangePasswordSchema.validate_old_password` 已设 `check_strength=False`，插件侧须沿用此策略）。
+     - **口令复杂度差异提示**：FA `PwdUtil.check_password_strength()`（`password_util.py:74-87`）要求至少覆盖「字母 / 数字 / 符号」两类，而现网 `ChangePasswordRequest` 仅约束 `min_length=8, max_length=128`。M3 须明确 `module_ov_user` 改密/建用户口令校验规则，避免现网存量 8 位纯字母/纯数字旧密码无法通过 `old_password` 校验（FA `UserChangePasswordSchema.validate_old_password` 已设 `check_strength=False`，插件侧须沿用此策略）。
 2. **存量 OV 用户密钥加密隔离（C4 裁决，核自 `backend/app/core/crypto.py` & `upstream/.../app/utils/crypto_util.py`）**：
    - **现网实现**（`backend/app/core/crypto.py:16-22`）：Fernet 密钥由现网 `SECRET_KEY` 经 `urlsafe_b64encode(hashlib.sha256(secret_key.encode()).digest())` 派生。
    - **FA `CryptoUtil` 陷阱**（`upstream/.../app/utils/crypto_util.py:34-54`）：若配置了 `DATA_ENCRYPTION_KEY`，`CryptoUtil._key_ring()` 仅对 `DATA_ENCRYPTION_KEY` 走 HKDF-SHA256（info=`b"fastapiadmin:data-encryption:v1"`），其 `_legacy_key()`（直接 SHA-256）**仅作用于 FA `SECRET_KEY` 而不作用于 `DATA_ENCRYPTION_KEY`**！若运维把现网原 `SECRET_KEY` 错填入 FA `DATA_ENCRYPTION_KEY`，存量 `ov_user_key_encrypted` 将 100% 不可解。
    - **M3 / M19 落地要求**：新增独立配置 `OV_CRYPTO_SECRET` 承接现网原 `SECRET_KEY`，`module_ov_*` 密钥加解密封装严格使用 `SHA-256(OV_CRYPTO_SECRET)` 派生 Fernet，与 FA JWT `SECRET_KEY` 和 `DATA_ENCRYPTION_KEY` 彻底解耦，确保 M19 零重加密全量可解。
-3. **C3 操作日志脱敏与禁落库（核自 `upstream/.../app/core/router_class.py:15-113`）**：
+3. **C3 操作日志脱敏与禁落库（核自 `upstream/.../app/core/router_class.py:15-41,94-116`）**：
    - 上游 `OperationLogRoute._SENSITIVE_KEYS` 现有 15 键（`password`/`passwd`/`old_password`/`new_password`/`confirm_password`/`captcha_key`/`token`/`access_token`/`refresh_token`/`api_key`/`apikey`/`secret`/`client_secret`/`secret_key`/`authorization`），**缺失 5 个关键 OV/LDAP 键**；M3 必须补齐：`key`、`ov_user_key`、`bind_password`、`admin_password`、`bind_token`。
+   - **裸字符串 JWT 请求体泄露缺口（M3 必补）**：FA 内置 `POST /system/auth/logout`（`auth/controller.py:85`）与 `POST /system/auth/token/refresh`（`auth/controller.py:57`）均接收裸 JSON 字符串 `payload: Annotated[str, Body()]`（如 `"eyJ..."`），而 `OperationLogRoute._redact_sensitive()`（`router_class.py:37-41,97`）仅对 `dict` 键做脱敏、对顶层裸字符串原样放行，导致明文 JWT 以 `{"body": "eyJ..."}` 落入 `sys_operation_log.request_payload`。因 `app/modules/` 零改动，M3 必须在 `app/core/router_class.py` 中对 `/system/auth/logout` 与 `/system/auth/token/refresh`（或顶层裸字符串令牌请求体）强制脱敏/屏蔽 `request_payload`。
    - 对 6 个高敏 `POST` 端点（`ov_credential/reveal`、`ov_credential/copy`、`ov_credential/regenerate`、`ov_browse/search/find`、`ov_browse/search/grep`、`ov_browse/search/glob`）禁用响应体写入 `sys_operation_log.response_json`。
