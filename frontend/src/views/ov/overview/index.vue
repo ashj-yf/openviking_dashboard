@@ -175,7 +175,11 @@ const observerDrawerTitle = computed(() =>
     : t("ovOverview.observerDrawerFallbackTitle")
 );
 
-/** observer 卡点击：打开抽屉并调单组件接口取原始 JSON（契约 #34） */
+/**
+ * observer 卡点击：打开抽屉并调单组件接口取原始 JSON（契约 #34）。
+ * 响应信封 `data` 为 ObserverComponentOut 包装（`{ data, error }`），内层 `data`
+ * 才是组件原始 JSON；单组件降级（`error` 非空）在抽屉内呈错误 Alert，不渲染原文。
+ */
 async function openObserverJson(key: string): Promise<void> {
   observerJsonKey.value = key;
   observerJsonData.value = null;
@@ -183,7 +187,9 @@ async function openObserverJson(key: string): Promise<void> {
   observerJsonLoading.value = true;
   try {
     const response = await OVOverviewAPI.observerOne(key);
-    observerJsonData.value = response.data.data ?? null;
+    const component = response.data.data ?? null;
+    observerJsonError.value = component?.error || null;
+    observerJsonData.value = component?.data ?? null;
   } catch (error) {
     observerJsonError.value = extractOverviewErrorMessage(error);
   } finally {

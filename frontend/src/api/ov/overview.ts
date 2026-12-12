@@ -75,9 +75,13 @@ export const OVOverviewAPI = {
     });
   },
 
-  /** observer 单组件原始数据（JSON 抽屉用）；路径参数需 encodeURIComponent */
+  /**
+   * observer 单组件原始数据（JSON 抽屉用）；路径参数需 encodeURIComponent。
+   * 响应信封 `data` 为 `ObserverComponentOut` 包装（`{ data, error }`），内层 `data`
+   * 才是组件原始 JSON；单组件降级时 `error` 非空（页面据此在抽屉内呈错）。
+   */
   observerOne(component: string) {
-    return request<ApiResponse<Record<string, unknown>>>({
+    return request<ApiResponse<ObserverComponent>>({
       url: `${API_PATH}/observer/${encodeURIComponent(component)}`,
       method: "get",
     });

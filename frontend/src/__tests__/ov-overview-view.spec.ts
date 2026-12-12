@@ -20,6 +20,7 @@ import zhOvOverview from "@/locales/langs/ov/overview.zh.json";
 import { HttpError } from "@utils";
 import { useUserStore } from "@stores";
 import { OVERVIEW_REFRESH_INTERVAL_MS } from "@/views/ov/overview/constants";
+import { extractOverviewErrorMessage } from "@/views/ov/overview/overview-error";
 import type { ObserverAggregate, ObserverComponent, OverviewSummary } from "@/api/ov/overview";
 import FaJsonPretty from "@/components/display/fa-json-pretty/index.vue";
 
@@ -174,11 +175,13 @@ beforeEach(() => {
   mocks.observerOne.mockReset();
   localStorage.clear();
   sessionStorage.clear();
-  // 默认替身响应（各用例可覆写）；observerOne 回显组件名（原始 JSON 抽屉用）
+  // 默认替身响应（各用例可覆写）；observerOne 回显组件名。
+  // 契约 #34：信封 data 为 ObserverComponentOut 包装（{ data, error }），内层 data 才是原始 JSON，
+  // 与 ov-overview-api.spec.ts 的夹具口径一致。
   mocks.summary.mockResolvedValue(envelope(makeSummary()));
   mocks.observer.mockResolvedValue(envelope(makeObserver()));
   mocks.observerOne.mockImplementation((component: string) =>
-    Promise.resolve(envelope({ component, status: "ok" }))
+    Promise.resolve(envelope({ data: { component, status: "ok" }, error: null }))
   );
 });
 
@@ -262,7 +265,10 @@ describe("总览页（/overview）", () => {
   });
 
   it("observer 卡点击打开 JSON 抽屉：调 observerOne 展示该组件原始 JSON", async () => {
-    mocks.observerOne.mockResolvedValue(envelope({ component: "queue", status: "ok" }));
+    // 契约 #34 信封：data 为 ObserverComponentOut 包装，抽屉展示内层 data
+    mocks.observerOne.mockResolvedValue(
+      envelope({ data: { component: "queue", status: "ok" }, error: null })
+    );
     const { wrapper } = await mountOverview("admin");
     await flushAll();
 
@@ -283,6 +289,28 @@ describe("总览页（/overview）", () => {
     expect(jsonPretty.exists()).toBe(true);
     expect(jsonPretty.props("value")).toEqual({ component: "queue", status: "ok" });
     expect(drawer.text()).toContain("queue");
+  });
+
+  it("observer 单组件请求失败（error 非空）→ 抽屉内呈错误 Alert，不渲染原始 JSON", async () => {
+    mocks.observerOne.mockResolvedValue(
+      envelope({ data: null, error: "锁服务超时" })
+    );
+    const { wrapper } = await mountOverview("admin");
+    await flushAll();
+
+    await wrapper.find('[data-testid="observer-card-lock"]').trigger("click");
+    await flushAll();
+
+    expect(mocks.observerOne).toHaveBeenCalledTimes(1);
+    expect(mocks.observerOne).toHaveBeenCalledWith("lock");
+
+    const drawers = openDrawers(wrapper);
+    expect(drawers).toHaveLength(1);
+    const alert = drawers[0]!.find(".el-alert");
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toContain("锁服务超时");
+    // 错误分支不渲染 FaJsonPretty 原文
+    expect(drawers[0]!.findComponent(FaJsonPretty).exists()).toBe(false);
   });
 
   it("OV 摘要卡「原始 JSON」按钮打开抽屉展示 ov_summary", async () => {
@@ -460,5 +488,51 @@ describe("总览页 · BRW 数据看板入口", () => {
     }
     // 无 observer 聚合区与 OV 摘要卡 → 无「查看资源」按钮。
     expect(wrapper.findAll("button").filter((b) => b.text().trim() === "查看资源")).toHaveLength(0);
+  });
+});
+
+describe("总览页 · 加载分支与错误提取", () => {
+  it("summary 首次加载中呈 v-loading 遮罩且不渲染 KPI，数据到达后恢复", async () => {
+    // 假时钟推进：EP v-loading 关闭走 Transition afterLeave + 400ms 兜底定时器，
+    // flushPromises（setTimeout 0）推不动，须用假时钟真实推进（同轮询用例口径）
+    vi.useFakeTimers();
+    let resolveSummary!: (value: unknown) => void;
+    mocks.summary.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSummary = resolve;
+      })
+    );
+    const { wrapper } = await mountOverview("admin");
+    // 一轮假时钟：v-loading 遮罩创建（service 在 nextTick 置 visible）；summary 仍挂起
+    await vi.advanceTimersByTimeAsync(0);
+
+    // 请求在途：loading 遮罩可见、无 KPI 内容（同 react-query 首次 isLoading 语义）
+    const mask = wrapper.find(".el-loading-mask");
+    expect(mask.exists()).toBe(true);
+    expect(mask.isVisible()).toBe(true);
+    expect(wrapper.findAll(".stat-title")).toHaveLength(0);
+
+    resolveSummary(envelope(makeSummary()));
+    // 关闭路径：Transition leave 的 after-leave 兜底 + close() 的 400ms afterLeaveTimer
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(wrapper.find(".el-loading-mask").exists()).toBe(false);
+    expect(statTitles(wrapper)).toEqual(expect.arrayContaining(["团队数"]));
+  });
+
+  it("extractOverviewErrorMessage：HttpError / Error / 信封形状 / 其他值 四类出口", () => {
+    // HTTP 层错误：HttpError.message 即后端 msg 原文
+    expect(extractOverviewErrorMessage(new HttpError("OV 网关错误", 502))).toBe("OV 网关错误");
+    // 普通 Error 兜底
+    expect(extractOverviewErrorMessage(new Error("boom"))).toBe("boom");
+    // 信封形状拒绝值（HTTP 200 业务错误分支，信封在 error.data）
+    expect(
+      extractOverviewErrorMessage({
+        data: { code: 1, msg: "业务失败", data: null, status_code: 200, success: false },
+      })
+    ).toBe("业务失败");
+    // 其他值 → String(error)，避免 [object Object]
+    expect(extractOverviewErrorMessage("weird")).toBe("weird");
+    expect(extractOverviewErrorMessage(null)).toBe("null");
   });
 });
