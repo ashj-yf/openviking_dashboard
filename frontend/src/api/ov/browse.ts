@@ -30,6 +30,13 @@
  * - 敏感纪律：任何 OV 响应体、token、用户 id 组合不写 console / storage / URL
  *   （download 的 query 只有 `uri` 与可选 `as_user_id`）。
  */
+import type {
+  FindBody,
+  GlobBody,
+  GrepBody,
+  OvBrowseSkillsGetParams,
+  OvBrowseSkillsSkillNameGetParams,
+} from "@/api/generated/api.generated";
 import { request, type ExtendedRequestConfig } from "@utils";
 import i18n from "@/locales";
 import { useUserStore } from "@stores";
@@ -106,56 +113,25 @@ export type BrowseSkillItem = Record<string, unknown>;
 /** OV 技能详情（字段随 OV 真机固化；content 为 SKILL.md 纯文本或缺失）。 */
 export type BrowseSkillDetail = Record<string, unknown>;
 
-// ────────────── search 白名单 body（对齐现网生成类型 FindBody / GrepBody / GlobBody） ──────────────
+// ────────────── search 白名单 body（M15b：契约生成类型 FindBody / GrepBody / GlobBody） ──────────────
 
-/** search/find 白名单 body（v0.5.4 FindRequest 子集，未知字段 422），另叠代看视角。 */
-export interface BrowseFindBodyCore {
-  query: string;
-  limit?: number | null;
-  score_threshold?: number | null;
-  filter?: Record<string, unknown> | null;
-  tags?: string[] | null;
-  level?: unknown;
-  read_content?: boolean | null;
-}
-export type BrowseFindBody = BrowseFindBodyCore & BrowseViewParams;
+/**
+ * search/find 白名单 body（契约 `FindBody`：v0.5.4 FindRequest 子集，未知字段 422），另叠代看视角。
+ * `as_user_id` 走 query（契约 search 端点为 query 参数），body 只含白名单字段（红线 #3）。
+ */
+export type BrowseFindBody = FindBody & BrowseViewParams;
 
-/** search/grep 白名单 body（pattern/uri 必填，uri 校验 viking:// 前缀），另叠代看视角。 */
-export interface BrowseGrepBodyCore {
-  pattern: string;
-  uri: string;
-  exclude_uri?: string | null;
-  case_insensitive?: boolean | null;
-  node_limit?: number | null;
-  level_limit?: number | null;
-  tags?: string[] | null;
-  include_tags?: boolean | null;
-  before_context?: number | null;
-  after_context?: number | null;
-}
-export type BrowseGrepBody = BrowseGrepBodyCore & BrowseViewParams;
+/** search/grep 白名单 body（契约 `GrepBody`：pattern/uri 必填，uri 校验 viking:// 前缀），另叠代看视角。 */
+export type BrowseGrepBody = GrepBody & BrowseViewParams;
 
-/** search/glob 白名单 body（pattern/uri 必填，uri 校验 viking:// 前缀），另叠代看视角。 */
-export interface BrowseGlobBodyCore {
-  pattern: string;
-  uri: string;
-  node_limit?: number | null;
-  extra_fields?: string[] | null;
-  tags?: string[] | null;
-  include_tags?: boolean | null;
-}
-export type BrowseGlobBody = BrowseGlobBodyCore & BrowseViewParams;
+/** search/glob 白名单 body（契约 `GlobBody`：pattern/uri 必填，uri 校验 viking:// 前缀），另叠代看视角。 */
+export type BrowseGlobBody = GlobBody & BrowseViewParams;
 
-export interface BrowseSkillListParams extends BrowseViewParams {
-  node_limit?: number | null;
-}
+/** skills query 参数（契约 `OvBrowseSkillsGetParams`：as_user_id + node_limit，M15b 生成类型别名） */
+export type BrowseSkillListParams = OvBrowseSkillsGetParams;
 
-export interface BrowseSkillDetailParams extends BrowseViewParams {
-  include_content?: boolean | null;
-  include_files?: boolean | null;
-  include_source?: boolean | null;
-  level?: number | null;
-}
+/** 技能详情 query 参数（契约 `OvBrowseSkillsSkillNameGetParams`，M15b 生成类型别名） */
+export type BrowseSkillDetailParams = OvBrowseSkillsSkillNameGetParams;
 
 // ────────────── query 组装辅助（现网 withView / withAsUser 语义：null/undefined 不发） ──────────────
 
