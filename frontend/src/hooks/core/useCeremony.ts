@@ -14,8 +14,8 @@
  *
  * ## 手动礼花快捷键
  *
- * 全局 **Ctrl+Shift+P** / **⌘+Shift+P** 由 `art-fireworks-effect` 监听；礼花图与当天节日配置一致，
- * 详见 `src/config/modules/festival.ts` 文件头说明。
+ * 全屏礼花 Canvas（含 Ctrl+Shift+P / ⌘+Shift+P 快捷键监听）已随 M15a.7（DEC-050 ①）移除；
+ * 本 hook 保留节日判定与顶栏文案链路（skipFireworks），详见 `src/config/modules/festival.ts` 文件头说明。
  *
  * ## 使用示例
  *

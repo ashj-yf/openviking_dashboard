@@ -50,7 +50,6 @@ export interface FastEnterBaseItem {
   routeName?: string;
   routeQuery?: Record<string, string>;
   link?: string;
-  isDialog?: boolean;
 }
 
 /** 快速入口应用项 */

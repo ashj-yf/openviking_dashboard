@@ -20,9 +20,9 @@
  * ## 礼花图与快捷键补充
  *
  * - `image` 为红包碎屑 hb、雪花 sd、礼花筒 yd 等时，须在下方 import，勿手写路径字符串。
- * - 全局快捷键：**Ctrl + Shift + P**（Windows / Linux）或 **⌘ + Shift + P**（macOS）立即触发一发礼花；
- *   若当天命中某条「带礼花」的节日配置则使用该配置的 `image`，否则为几何礼花。
- * - 实现：`src/layouts/art-fireworks-effect/index.vue`（键盘）、`src/hooks/core/useCeremony.ts`（自动连发）。
+ *
+ * 注：礼花效果（键盘快捷键 Ctrl+Shift+P / ⌘+Shift+P 与全屏 Canvas）已随 M15a.7（DEC-050 ①）
+ * 整体移除；`skipFireworks` 字段仅控制顶栏节日文案不放礼花，文案链路（useCeremony）保留。
  *
  * ## 自动公历节日
  *
