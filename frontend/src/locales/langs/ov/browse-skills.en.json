@@ -1,0 +1,14 @@
+{
+  "ovBrowseSkills": {
+    "title": "Skills",
+    "colName": "Name",
+    "colDescription": "Description",
+    "colUpdatedAt": "Updated At",
+    "colActions": "Actions",
+    "detailAction": "Detail",
+    "missingNameHint": "This entry has no skill name; detail is unavailable",
+    "drawerTitle": "Skill Detail",
+    "drawerTitleWithName": "Skill Detail · {name}",
+    "noContent": "No SKILL.md content"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "ovBrowseCommon": {
+    "viewLabel": "View as",
+    "selfViewPlaceholder": "My view",
+    "noImpersonatableUsers": "No users available to view as",
+    "impersonateAlert": "Impersonation: viewing data of user {userId}; each action will be audited",
+    "retry": "Retry",
+    "downloadNetworkError": "Network error, please try again later",
+    "downloadFailed": "Download failed ({status})",
+    "downloadFailedOvStatus": "Download failed (OV {status})"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "ovBrowseCommon": {
+    "viewLabel": "视角",
+    "selfViewPlaceholder": "本人视角",
+    "noImpersonatableUsers": "暂无可代看用户",
+    "impersonateAlert": "代看模式：正在查看用户 {userId} 的数据，操作将逐条审计",
+    "retry": "重试",
+    "downloadNetworkError": "网络异常，请稍后重试",
+    "downloadFailed": "下载失败（{status}）",
+    "downloadFailedOvStatus": "下载失败（OV {status}）"
+  }
+}
