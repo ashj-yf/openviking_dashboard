@@ -1,9 +1,10 @@
 import os
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.common.enums import EnvironmentEnum
@@ -122,7 +123,7 @@ class Settings(BaseSettings):
     DATABASE_NAME: str = "openviking_dashboard"
     # SQLite 单写者锁等待上限(毫秒)。上游固定 30000：请求事务内的嵌套写（登录审计日志）与响应后的操作日志
     # 后台写会撞上本请求尚未提交的写锁，必然等满该时长后才失败，故调小默认值并支持环境变量覆写
-    SQLITE_BUSY_TIMEOUT_MS: int = 500
+    SQLITE_BUSY_TIMEOUT_MS: int = Field(default=500, ge=0)  # 0 = 不等待；负值没有合法语义
 
     # ================================================= #
     # ******************** Redis配置 ******************* #
@@ -162,12 +163,16 @@ class Settings(BaseSettings):
     # ================================================= #
     PASSWORD_MIN_LENGTH: int = 6
     PASSWORD_MAX_LENGTH: int = 128
-    PASSWORD_IMPORT_DEFAULT: str = "123456"
+    # 「用户管理」批量导入用户的默认口令。上游默认是公开口令 123456；本项目不保留固定默认值：
+    # 未显式配置时每次启动随机生成（见 _randomize_import_default_password），导入后由管理员用「重置密码」逐个下发
+    PASSWORD_IMPORT_DEFAULT: str = ""
 
     # ================================================= #
     # ***************** 第三方 OAuth 登录（可选）********* #
     # ================================================= #
-    OAUTH_DEFAULT_ROLE_IDS: list[int] = [2]
+    # 第三方登录自动注册用户的默认角色。上游默认 [2]（FA 的「管理员」角色）；本项目不使用第三方登录，
+    # 默认改为空列表：即使将来配置了 provider，自动注册的用户也不应默认获得管理员角色（DEC-045）
+    OAUTH_DEFAULT_ROLE_IDS: list[int] = []
     OAUTH_FRONTEND_FALLBACK: str = "http://127.0.0.1:5173/login"
     OAUTH_GITHUB_CLIENT_ID: str = ""
     OAUTH_GITHUB_CLIENT_SECRET: str = ""
@@ -288,6 +293,23 @@ class Settings(BaseSettings):
             for host in self.LOCALHOST_HOSTS:
                 if host not in self.ALLOWED_HOSTS:
                     self.ALLOWED_HOSTS.append(host)
+        return self
+
+    @model_validator(mode="after")
+    def _randomize_import_default_password(self) -> "Settings":
+        """批量导入用户的默认口令未显式配置时，每次构造随机生成（DEC-048）。
+
+        上游默认值是公开口令：批量导入的每个用户都会拿到它。导入逻辑位于零改动区（读的仍是本配置项），
+        这里只让「未显式配置」时的值不可知。pydantic-settings 会把来自配置源（初始化参数、环境变量、
+        .env 文件）的字段记入 ``model_fields_set``，据此区分「显式配置」与「取默认值」；显式配置成空白
+        同样视为未配置——批量导入的用户不能拿到空口令。已知副作用：这里的赋值会让该字段在构造之后
+        出现在 ``model_fields_set`` 中（判断在校验期完成，不受影响；应用代码不依赖该集合）。
+
+        返回:
+        - Settings: 自身（pydantic after-validator 约定）。
+        """
+        if "PASSWORD_IMPORT_DEFAULT" not in self.model_fields_set or not self.PASSWORD_IMPORT_DEFAULT.strip():
+            self.PASSWORD_IMPORT_DEFAULT = secrets.token_urlsafe(16)  # 16 字节随机熵，urlsafe 编码后 22 个字符
         return self
 
     # ================================================= #

@@ -4,7 +4,8 @@
 避免"修一个报一个"的反复试错；规则沿用旧版 Dashboard 的 ``validate_settings``：
 - FIRST_ADMIN_USERNAME / FIRST_ADMIN_PASSWORD 必须成对配置，生产环境必须配置；
 - OV_CRYPTO_SECRET 必须非空；
-- 生产环境下 SECRET_KEY / OV_CRYPTO_SECRET 不得为空或示例值，OPENVIKING_ROOT_KEY 必须非空。
+- 生产环境下 SECRET_KEY / OV_CRYPTO_SECRET 不得为空或示例值，OPENVIKING_ROOT_KEY 必须非空；
+- 生产环境下 PASSWORD_IMPORT_DEFAULT（批量导入用户的默认口令）不得是公开口令。
 """
 
 from app.common.enums import EnvironmentEnum
@@ -19,6 +20,10 @@ EXAMPLE_SECRETS: frozenset[str] = frozenset({
     "change-me",  # 旧版模板占位值
     "change-me-to-a-long-random-string",  # 旧版模板占位值
 })
+
+# 公开可知的口令：上游 PASSWORD_IMPORT_DEFAULT 的默认值与常见公开口令。批量导入的每个用户都会拿到该默认口令，
+# 生产环境一律拒绝；未显式配置时 Settings 会在启动时随机生成，不会命中
+PUBLIC_IMPORT_PASSWORDS: frozenset[str] = frozenset({"123456", "admin123", "password"})
 
 _GENERATE_HINT = "生成：openssl rand -hex 32"
 
@@ -54,6 +59,8 @@ def validate_settings(s: Settings | None = None) -> None:
             problems.append("- 生产环境 OV_CRYPTO_SECRET 不能使用示例值，请填入旧版 .env 的 SECRET_KEY 原值")
         if not cfg.OPENVIKING_ROOT_KEY.strip():
             problems.append("- 生产环境 OPENVIKING_ROOT_KEY 不能为空（OpenViking 管理面 ROOT api_key，仅服务端使用）")
+        if cfg.PASSWORD_IMPORT_DEFAULT.strip().casefold() in PUBLIC_IMPORT_PASSWORDS:
+            problems.append("- 生产环境 PASSWORD_IMPORT_DEFAULT 不能是公开口令（123456 / admin123 / password）；不配置则每次启动自动生成随机值")
 
     if problems:
         raise ConfigError("启动配置校验失败：\n" + "\n".join(problems))
