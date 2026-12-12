@@ -11,6 +11,7 @@ from app.common.enums import RET, EnvironmentEnum
 from app.common.response import ErrorResponse
 from app.config.setting import settings
 from app.core.logger import logger
+from app.core.sensitive_keys import SENSITIVE_KEYS
 
 
 def require_superadmin(func):
@@ -161,6 +162,42 @@ def _is_connection_detail(detail: str | None) -> bool:
     return any(hint in text for hint in _CONNECTION_HINTS)
 
 
+def sanitize_validation_errors(errors: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """校验错误脱敏：去掉不得进入日志与响应的提交值（DEC-039）。
+
+    FastAPI 交给处理器的每条错误都带 ``input``，即用户提交的原始值：新口令不满足长度时是口令明文，
+    请求体有多余字段时是该字段的值，请求体整体类型不符时是整段请求体（可能含令牌）。
+
+    逐条返回新字典，不修改入参：
+
+    - 以下情况的 ``input`` 任何环境都删除：``loc`` 的最后一个字段名命中
+      :data:`~app.core.sensitive_keys.SENSITIVE_KEYS``（如 ``("body", "new_password")`` 或
+      ``("body", 4, "password")``）；错误落在整个请求体上、``loc`` 里没有字段名（``("body",)``）；
+      ``input`` 是容器（``dict`` / ``list`` / ``set`` / ``tuple``，里面可能嵌着别的敏感字段）；
+      ``type`` 是 ``extra_forbidden``（多余字段的键名由客户端自定，无法按键名判断其值是否敏感）；
+    - 非 DEV 环境删除全部 ``input``；
+    - ``url``（pydantic 的文档链接，日志噪声）一律删除；``type`` / ``loc`` / ``msg`` / ``ctx`` 原样保留。
+    """
+    drop_all_input = settings.ENVIRONMENT != EnvironmentEnum.DEV
+    sanitized: list[dict[str, Any]] = []
+    for error in errors:
+        # loc 的首个字符串是来源标记（body / query / path / header / response），其后才是字段名
+        names = [part for part in error.get("loc", ()) if isinstance(part, str)]
+        has_field_name = len(names) > 1
+        on_sensitive_field = has_field_name and names[-1].lower() in SENSITIVE_KEYS
+        is_extra_field = error.get("type") == "extra_forbidden"
+        value = error.get("input")
+        keep_input = (
+            not drop_all_input
+            and has_field_name
+            and not on_sensitive_field
+            and not is_extra_field
+            and not isinstance(value, dict | list | set | tuple)
+        )
+        sanitized.append({key: item for key, item in error.items() if (key != "url") and (key != "input" or keep_input)})
+    return sanitized
+
+
 def handle_exception(app: FastAPI) -> None:
     @app.exception_handler(CustomException)
     async def custom_exception_handler(request: Request, exc: CustomException) -> JSONResponse:
@@ -193,7 +230,8 @@ def handle_exception(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-        errors = exc.errors()
+        # 日志与响应 data 都用脱敏后的错误：提交值（口令、多余字段、整段请求体）不得外泄（DEC-039）
+        errors = sanitize_validation_errors(exc.errors())
         msg = errors[0].get("msg", str(errors[0])) if errors else "请求参数验证失败"
         if msg.startswith("Value error"):
             msg = msg[11:].lstrip(" ,")
@@ -207,11 +245,13 @@ def handle_exception(app: FastAPI) -> None:
 
     @app.exception_handler(ResponseValidationError)
     async def response_validation_handler(request: Request, exc: ResponseValidationError) -> JSONResponse:
+        # 响应数据由服务端产生（可能是凭证揭露接口的明文 key）：input 无论环境一律不进日志
+        errors = [{key: value for key, value in error.items() if key != "input"} for error in sanitize_validation_errors(exc.errors())]
         logger.error(
             "[响应验证异常] {} {} | errors={}",
             request.method,
             request.url.path,
-            exc.errors(),
+            errors,
         )
         return ErrorResponse(msg="服务器响应格式错误", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, data=exc.body)
 
