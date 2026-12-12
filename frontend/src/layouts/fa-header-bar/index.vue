@@ -17,6 +17,9 @@
       ]"
     >
       <div class="flex items-center flex-1 min-w-0 leading-15" :style="{ display: 'flex' }">
+        <!-- 全局健康指示器（M15a.1）：现网 HealthDot 挂在顶栏最左，FA 对齐为左区首个元素 -->
+        <OvHealthDot />
+
         <!-- 系统信息：Logo + 标题一并受「显示应用 Logo」控制 -->
         <div
           class="flex min-w-0 items-center cursor-pointer"
@@ -222,6 +225,7 @@ import { languageOptions } from "@/locales";
 import { mittBus, normalizeBrandName, themeAnimation } from "@utils";
 import { useCommon } from "@/hooks/core/useCommon";
 import { useHeaderBar } from "@/hooks/core/useHeaderBar";
+import OvHealthDot from "@/components/ov/OvHealthDot.vue";
 import { ElMessage } from "element-plus";
 import FaUserMenu from "./widgets/FaUserMenu.vue";
 
