@@ -12,14 +12,14 @@
           <h1 class="m-0 text-xl font-semibold text-(--el-text-color-primary)">
             {{ headingText }}
           </h1>
-          <p class="m-0 text-sm text-(--el-text-color-secondary)">
+          <p v-if="!isEnvAdmin" class="m-0 text-sm text-(--el-text-color-secondary)">
             {{ $t("changePassword.subTitle") }}
           </p>
         </div>
       </template>
 
       <ElAlert
-        v-if="userStore.mustChangePassword"
+        v-if="!isEnvAdmin && userStore.mustChangePassword"
         type="warning"
         show-icon
         :closable="false"
@@ -27,7 +27,18 @@
         :title="$t('changePassword.forceTitle')"
       />
 
+      <!-- 超管账号 UI 禁改密：密码仅可经 .env 配置修改后重启生效（01 AUTH-3，现网 ChangePasswordPage 口径）——仅显示提示，不渲染表单 -->
+      <ElAlert
+        v-if="isEnvAdmin"
+        type="warning"
+        show-icon
+        :closable="false"
+        data-testid="env-admin-hint"
+        :title="$t('changePassword.envAdminHint')"
+      />
+
       <ElForm
+        v-if="!isEnvAdmin"
         ref="formRef"
         :model="formState"
         :rules="rules"
@@ -119,9 +130,15 @@ const { t } = useI18n();
 const userStore = useUserStore();
 
 const brandName = AppConfig.systemInfo.name;
-const headingText = computed(() =>
-  userStore.mustChangePassword ? t("changePassword.forceTitle") : t("changePassword.title")
-);
+
+// .env 超管判定来自 /ov_user/me（OVMeOut.is_env_admin）：超管仅显示 .env 提示，不提供表单
+const isEnvAdmin = computed(() => userStore.ovMe?.is_env_admin === true);
+
+const headingText = computed(() => {
+  // 现网超管卡片标题固定为「修改密码」；普通用户强制态显示强制告警标题
+  if (isEnvAdmin.value) return t("changePassword.title");
+  return userStore.mustChangePassword ? t("changePassword.forceTitle") : t("changePassword.title");
+});
 
 const formRef = ref<FormInstance>();
 const submitting = ref(false);

@@ -99,12 +99,12 @@ const OV_ME = {
   is_env_admin: false,
 };
 
-function meResponse(mustChangePassword: boolean) {
+function meResponse(mustChangePassword: boolean, isEnvAdmin = false) {
   return {
     data: {
       code: 0,
       msg: "获取成功",
-      data: { ...OV_ME, must_change_password: mustChangePassword },
+      data: { ...OV_ME, must_change_password: mustChangePassword, is_env_admin: isEnvAdmin },
       status_code: 200,
       success: true,
     },
@@ -114,12 +114,12 @@ function meResponse(mustChangePassword: boolean) {
 /** 测试用消息与 `@/locales` 的加载结果一致：两个大文件 + OV 域分域文案（`changePassword.*` 在后者） */
 const zhMessages = { ...zh, ...zhOvChangePassword };
 
-/** 模拟「登录流程已加载 OV 身份」后进入改密页 */
-async function mountChangePassword(mustChangePassword = true) {
+/** 模拟「登录流程已加载 OV 身份」后进入改密页；isEnvAdmin=true 模拟 .env 超管身份 */
+async function mountChangePassword(mustChangePassword = true, isEnvAdmin = false) {
   const pinia = createPinia();
   setActivePinia(pinia);
   const userStore = useUserStore(pinia);
-  mocks.getMe.mockResolvedValue(meResponse(mustChangePassword));
+  mocks.getMe.mockResolvedValue(meResponse(mustChangePassword, isEnvAdmin));
   await userStore.loadOvMe();
 
   const i18n = createI18n({
@@ -319,5 +319,24 @@ describe("强制改密页 (/change-password)", () => {
     await flushPromises();
 
     expect(router.replace).toHaveBeenCalledWith({ name: "Login" });
+  });
+
+  it("超管账号（is_env_admin=true）仅显示 .env 提示，不渲染改密表单（现网 ChangePasswordPage.test「超管账号进入改密页仅显示 .env 提示」）", async () => {
+    const { wrapper } = await mountChangePassword(false, true);
+
+    // 标题为「修改密码」，提示文案逐字对照现网（01 AUTH-3）
+    expect(wrapper.text()).toContain("OpenViking Dashboard");
+    expect(wrapper.find("h1").text()).toBe("修改密码");
+    expect(wrapper.find("[data-testid='env-admin-hint']").text()).toContain(
+      "超管账号密码仅可通过 .env 配置修改，修改后重启服务生效"
+    );
+
+    // 不渲染表单与退出出口（现网超管卡片只有标题 + 提示）
+    expect(wrapper.find(OLD_PASSWORD).exists()).toBe(false);
+    expect(wrapper.find(NEW_PASSWORD).exists()).toBe(false);
+    expect(wrapper.find(CONFIRM_PASSWORD).exists()).toBe(false);
+    expect(wrapper.find("[data-testid='change-password-submit']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='change-password-logout']").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("首次登录或密码已重置");
   });
 });

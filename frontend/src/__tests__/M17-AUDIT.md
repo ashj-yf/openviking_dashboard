@@ -12,14 +12,15 @@
 | 计数口径 | 现网块（it/test 块） | 现网运行时用例（it.each 展开） |
 | --- | --- | --- |
 | 现网 23 spec 全部用例 | 220 | 232 |
-| 已覆盖（含 4 条本任务补齐的测试缺口，补齐提交 `5a40a9d`） | 209 | 221 |
+| 已覆盖（含 6 条本任务补齐的缺口：4 条测试缺口 + 2 条行为缺口，控制器裁定备选 A） | 211 | 223 |
 | 跳过（D6 无 LDAP / R-2） | 7 | 7 |
 | 不适用 | 2 | 2 |
-| 行为缺口（报控制器裁定，FA 无对应实现） | 2 | 2 |
+| 行为缺口 | 0 | 0 |
 | （清单外）LdapConfigPage.test.tsx | 5 | 5 → 全部跳过（R-2：D6 裁决不迁 LDAP） |
 
-- 本任务补齐的测试缺口 4 条（提交 `5a40a9d`）：现网 LoginPage「账密错误」、AppLayout「普通账号包含修改密码入口」、client.test「存在/无 token 时 Authorization 头」2 条。补齐后 FA 侧 48 文件 / 487 用例全绿（基线 483 + 4）。
-- 行为缺口 2 条（不动实现，报控制器裁定）：AppLayout「超管账号不提供修改密码入口」、ChangePasswordPage「超管账号仅显示 .env 提示，不提供表单」。
+- 测试缺口补齐 4 条（提交 `5a40a9d`）：现网 LoginPage「账密错误」、AppLayout「普通账号包含修改密码入口」、client.test「存在/无 token 时 Authorization 头」2 条。
+- 行为缺口补齐 2 条（控制器裁定备选 A「按现网行为补齐」，提交见 §25/§26）：AppLayout「超管账号不提供修改密码入口」（FaUserMenu 按 `ovMe.is_env_admin` 门控）、ChangePasswordPage「超管账号仅显示 .env 提示，不提供表单」（改密页 is_env_admin 分支，文案逐字现网）。
+- 补齐后 FA 侧 48 文件 / 489 用例全绿（审计基线 483 + 补齐轮 6）。
 
 ## 1. src/api/browse-fs.test.ts（7 例 → ov-browse-api.spec.ts）
 
@@ -107,7 +108,7 @@
 | # | 现网用例 | FA 对应 | 状态 |
 | --- | --- | --- | --- |
 | 1 | 普通账号包含修改密码入口 | ov-user-menu.spec.ts「普通账号的用户菜单包含修改密码入口，点击跳转 /change-password」（挂载 FaUserMenu 断言入口渲染 + 点击导航；断言体核实：ElPopover 内联桩展开菜单项，点击后 router 落 /change-password） | 已覆盖（缺口补齐提交 `5a40a9d`） |
-| 2 | 超管账号不提供修改密码入口（密码仅可经 .env 轮换） | **行为缺口**：FA `FaUserMenu.vue` 的修改密码入口无 `is_env_admin` 门控，超管账号同样可见（`frontend/src/layouts/fa-header-bar/widgets/FaUserMenu.vue:59` 无条件渲染）。属实现缺失，报控制器裁定，本任务不动实现 | 缺口（实现缺失，待控制器裁定） |
+| 2 | 超管账号不提供修改密码入口（密码仅可经 .env 轮换） | ov-user-menu.spec「超管账号（is_env_admin=true）不提供修改密码入口，仅保留退出登录」（双向断言：入口隐藏 + 注销仍在，对齐现网 buildUserMenu(true)）；实现经 M17 补齐轮落地——`FaUserMenu.vue` 按 `ovMe.is_env_admin` v-if 门控（01 AUTH-3 口径） | 已覆盖（行为缺口补齐，控制器裁定备选 A，提交 sha 见 §25） |
 
 ## 9. src/pages/ChangePasswordPage.test.tsx（8 例 → change-password-view + must-change-password-guard）
 
@@ -118,7 +119,7 @@
 | 3 | 改密成功后门禁解除并跳转角色落地页 | change-password-view「合法提交…清除门禁并回登录页」。**口径差异**：FA 后端改密成功吊销该用户全部在线会话（DEC M6 口径，复用 FA 下线服务），当前 token 已失效，回登录页重新认证是唯一自洽落点；现网未吊销会话故直达角色落地页（homePathFor）。用户可见差异：改密成功后多一次登录 | 已覆盖（口径差异：后端会话吊销契约差异，DEC 记录在案） |
 | 4 | 改密页提供注销并切换账号出口 | change-password-view「点击退出登录清理会话并回登录页（不携带 redirect）」＋「退出接口失败时仍回登录页」 | 已覆盖 |
 | 5 | 旧密码错误时停留在改密页并显示后端文案 | change-password-view「改密接口失败时保留强制改密状态且不跳转」。提示通道差异：/ov_user/change-password 在 OV 静默豁免清单（M15a.4③），后端 msg 经全局 toast 展示（文案同为后端原文）；现网为页面内展示 | 已覆盖（口径差异：提示通道页面内 → 全局 toast，文案一致） |
-| 6 | 超管账号进入改密页仅显示 .env 提示，不提供表单 | **行为缺口**：FA 改密页（`frontend/src/views/ov/change-password/index.vue`）无 `is_env_admin` 分支，表单对超管照常渲染。属实现缺失，报控制器裁定 | 缺口（实现缺失，待控制器裁定） |
+| 6 | 超管账号进入改密页仅显示 .env 提示，不提供表单 | change-password-view「超管账号（is_env_admin=true）仅显示 .env 提示，不渲染改密表单」（断言：标题「修改密码」、提示文案逐字现网、无表单字段/提交/退出出口）；实现经 M17 补齐轮落地——改密页 `is_env_admin` 分支（仅 ElAlert 提示，文案 `changePassword.envAdminHint` 逐字现网） | 已覆盖（行为缺口补齐，控制器裁定备选 A，提交 sha 见 §25） |
 | 7 | test_change_password_page_shows_ldap_hint_for_ldap_user | 跳过：D6 不迁 LDAP，FA 无 auth_source=ldap 形态 | 跳过（D6） |
 | 8 | test_change_password_form_still_renders_for_local_user | change-password-view「非强制改密态（must_change_password=false）不渲染告警」（FA 无 LDAP 形态，非强制态即本地用户形态） | 已覆盖（合并判定） |
 
@@ -335,8 +336,8 @@
 | 测试缺口（已补齐） | LoginPage 账密错误路径（§10-4） | login-view.spec +1 例（提交 `5a40a9d`） |
 | 测试缺口（已补齐） | AppLayout 普通账号修改密码入口（§8-1） | 新增 ov-user-menu.spec.ts 1 例（提交 `5a40a9d`） |
 | 测试缺口（已补齐） | client.test Authorization 头两条（§3-1/2） | http-error-message.spec +2 例（提交 `5a40a9d`） |
-| 行为缺口（报控制器裁定） | AppLayout 超管不提供修改密码入口——FaUserMenu 无 is_env_admin 门控（§8-2） | 不动实现，待裁定 |
-| 行为缺口（报控制器裁定） | ChangePasswordPage 超管仅 .env 提示无表单——改密页无 is_env_admin 分支（§9-6） | 不动实现，待裁定 |
+| 行为缺口（已补齐，控制器裁定备选 A） | AppLayout 超管不提供修改密码入口——FaUserMenu 按 `ovMe.is_env_admin` v-if 门控（§8-2） | 实现 + ov-user-menu.spec 超管用例（补齐轮提交） |
+| 行为缺口（已补齐，控制器裁定备选 A） | ChangePasswordPage 超管仅 .env 提示无表单——改密页 `is_env_admin` 分支 + `changePassword.envAdminHint` 分域文案（zh 逐字现网）（§9-6） | 实现 + change-password-view.spec 超管用例（补齐轮提交） |
 | 口径差异（记录在案） | 改密成功落点：FA 回登录页（DEC M6 会话吊销契约）vs 现网角色落地页（§9-3） | 测试锁定 FA 行为，报告说明 |
 | 口径差异（记录在案） | 401 处理：FA 静默续期 + redirectToLogin vs 现网清 token + authExpired 事件（§3-7/§23-2） | 测试锁定 FA 行为 |
 | 口径差异（记录在案） | admin × credentials:view（§4-4，M15a 记录） | 测试锁定 FA 行为 |
@@ -347,9 +348,10 @@
 
 ## 26. 终局核对记录（M17.3）
 
-- 审计初稿提交：`3fb7e6b`（2026-12-13）；缺口补齐提交：`5a40a9d`。
-- 四件套（补齐提交上全绿）：
+- 审计初稿提交：`3fb7e6b`（2026-12-13）；测试缺口补齐提交：`5a40a9d`；审计终稿 + 报告提交：`3edb0ff`；行为缺口补齐（控制器裁定备选 A）：见 §25 补齐轮提交。
+- 四件套（`5a40a9d` 上全绿）：
   - `pnpm install --frozen-lockfile`：Lockfile is up to date（exit 0）
   - `pnpm run type-check`：vue-tsc --noEmit 无输出（exit 0）
   - `pnpm test`：**Test Files 48 passed (48) / Tests 487 passed (487)**（M15a 后基线 47 文件 483 用例，本任务 +1 文件 +4 用例）
   - `pnpm run build`：✓ built in 1m 1s（exit 0）
+- 四件套复跑（行为缺口补齐后，48 文件 489 用例全绿）：见报告「补齐轮」节原样输出。

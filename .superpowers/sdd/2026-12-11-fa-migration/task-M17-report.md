@@ -8,7 +8,8 @@
 - 提交：
   - `3fb7e6b` `docs(frontend): M17.1 终局映射审计表初稿——现网 23 spec 220 块用例逐条映射（4 测试缺口待补、2 行为缺口待裁定）`
   - `5a40a9d` `test(frontend): M17.2 补齐终局审计缺口四例——登录账密错误保留用户名不落 token、顶栏用户菜单修改密码入口、请求层 Authorization 头两条（对应现网 LoginPage/AppLayout/client.test 对应用例）`
-  - 终稿提交：审计表终稿（缺口落 sha、终局核对记录）+ 本报告
+  - `3edb0ff` `docs(frontend): M17.3 终局核对收口——审计表终稿（缺口落 sha 5a40a9d、终局核对 487 全绿）与任务报告`
+  - 补齐轮提交（控制器裁定备选 A，见文末「补齐轮」节）：见 §补齐轮
 
 ## 0. 状态与基点
 
@@ -20,10 +21,10 @@
 
 | 类别 | 块数 | 运行时用例 | 说明 |
 | --- | --- | --- | --- |
-| 已覆盖 | **209** | 221 | 含合并判定（现网 N 条 → FA 1 条，均给等价性论证）与 4 条本任务补齐的测试缺口 |
+| 已覆盖 | **211** | 223 | 含合并判定（现网 N 条 → FA 1 条，均给等价性论证）与 6 条本任务补齐的缺口（4 条测试缺口 + 2 条行为缺口，行为缺口经控制器裁定按备选 A 补齐，见文末「补齐轮」） |
 | 跳过（D6/R-2） | 7 | 7 | client.test LDAP bind 401 ×1、ChangePasswordPage LDAP hint ×1、LoginPage bind modal ×3、UserActions LDAP 行隐藏 ×1、UserListPage ldap_enabled ×1 |
 | 不适用 | 2 | 2 | client.test token override（FA 请求层无 override 参数）、204→null（FA 契约删除端点返回 200 信封，无 204 形态） |
-| 行为缺口（报控制器裁定） | 2 | 2 | AppLayout 超管无修改密码入口、ChangePasswordPage 超管仅 .env 提示（见 §2/§5） |
+| 行为缺口 | 0 | 0 | 原报 2 条，控制器裁定备选 A 后已在补齐轮补齐（审计表 §8-2/§9-6） |
 | （清单外）LdapConfigPage | 5 | 5 | 全部跳过（R-2：D6 裁决不迁 LDAP 页） |
 
 口径差异记录在案（FA 行为已由测试锁定、非缺口）：改密成功落点（FA 回登录页，DEC M6 改密吊销全部会话契约 vs 现网跳角色落地页）、401 处理（FA 静默续期 + redirectToLogin vs 现网清 token + authExpired 事件）、admin × credentials:view（M15a 已记录）、422 字段挂载（M15a.4② 已闭环 M13a 关切 1）。
@@ -41,14 +42,14 @@
 | client.test「存在 token 时附带 Authorization: Bearer 头」 | http-error-message「存在 token 时请求自动携带 Authorization: Bearer 头」——真实拦截器 adapter 捕获请求头 | `src/__tests__/http-error-message.spec.ts` |
 | client.test「无 token 时不发送 Authorization 头」 | http-error-message「无 token 时不发送 Authorization 头」 | 同上 |
 
-### 2.2 行为缺口（2 条，按纪律不动实现，报控制器裁定）
+### 2.2 行为缺口（2 条，控制器裁定备选 A，补齐轮已落地）
 
-| 现网行为 | FA 现状 | 位置 |
+| 现网行为 | FA 补齐 | 位置 |
 | --- | --- | --- |
-| AppLayout「超管账号不提供修改密码入口（密码仅可经 .env 轮换）」 | `FaUserMenu.vue` 的修改密码入口无 `is_env_admin` 门控，超管可见可点（改密后端行为与现网一致的拒绝语义下，入口属多余 UI 通道） | `frontend/src/layouts/fa-header-bar/widgets/FaUserMenu.vue:59` |
-| ChangePasswordPage「超管账号进入改密页仅显示 .env 提示，不提供表单」 | 改密页无 `is_env_admin` 分支，表单对超管照常渲染（数据可用：`OVMeOut.is_env_admin` 字段已在 M12 落盘） | `frontend/src/views/ov/change-password/index.vue` |
+| AppLayout「超管账号不提供修改密码入口（密码仅可经 .env 轮换）」 | FaUserMenu 按 `ovMe.is_env_admin` v-if 门控（判定源 /ov_user/me，与现网 me?.is_env_admin 同源）+ 超管形态用例 | `frontend/src/layouts/fa-header-bar/widgets/FaUserMenu.vue` |
+| ChangePasswordPage「超管账号进入改密页仅显示 .env 提示，不提供表单」 | 改密页 `is_env_admin` 分支（仅 warning Alert，文案逐字现网 `changePassword.envAdminHint`）+ 超管形态用例 | `frontend/src/views/ov/change-password/index.vue` + `langs/ov/change-password.{zh,en}.json` |
 
-裁定备选供参考：A 按 01 AUTH-3 口径补两处 `is_env_admin` 分支（入口隐藏 + 页面 .env 提示卡），并补 2 条用例（审计表 §8-2/§9-6 转「已覆盖」）；B 维持现状、在审计表标「口径差异（已记录）」。属实现改动（M12 交付面的补漏），非本任务「测试缺口」范畴，故不自行实施。
+详见文末「补齐轮」节（裁定理由、实现口径、门禁输出、逐文件改动面）。
 
 ## 3. 门禁输出（补齐提交 `5a40a9d` 上原样）
 
@@ -86,8 +87,66 @@ $ cd frontend && pnpm run build
 
 ## 5. 非阻塞关切/遗留
 
-1. **两条行为缺口待控制器裁定**（§2.2）：超管修改密码入口门控与改密页 .env 提示分支。FA 实现面无对应行为，按「不得自行加业务功能」纪律未动实现；备选 A/B 已给出。
+1. ~~两条行为缺口待控制器裁定~~ **已消除（补齐轮）**：控制器裁定按备选 A 补齐，见文末「补齐轮」节。
 2. **改密成功落点差异（口径差异，已记录）**：FA 改密成功回登录页 vs 现网跳角色落地页。根因是 FA 后端改密成功吊销全部在线会话（DEC M6 口径，会话吊销后停留应用内必然 401 回登录）；若评审认为需对齐现网观感，需后端先改会话吊销语义，超出 M17 边界。
 3. **合并判定的两处说明**：token-store 3 条 CRUD 用例并入 user-store-ov-me 的 login/resetAllState token 断言（FA token 生命周期收窄为登录写入/登出清除两路径，论证见审计表 §6）；client.test「200 解析为 JSON」并入全部 ov-*-api 信封断言。若评审要求独立断言可低成本补，未补以避免用例冗余。
 4. **AsUserBar 缺 username 过滤**（M14b 已记录）：简报明文从严，与现网空标签行为有一处微小差异，非本任务引入。
 5. **提示通道类口径差异**（改密失败、账密错误等）：FA 全局 toast（OV 静默豁免清单/FA 系统域）vs 现网页面内展示/antd message——文案均为后端原文，通道差异已逐条标注在审计表对应行。
+
+## 补齐轮（控制器裁定备选 A：按现网行为补齐两条行为缺口）
+
+- 裁定内容：现网行为是需求红线——① AppLayout 超管账号不提供修改密码入口；② ChangePasswordPage 超管仅显示 .env 提示不提供表单。FA `is_env_admin` 字段已存在（OVMeOut，M12 落盘），缺口是 UI 门控分支缺失，属 parity 缺口修复而非新功能。
+- 开工自查：`git status` 干净，HEAD `3edb0ff` ✓。
+
+### 缺口 ①：FaUserMenu 超管隐藏修改密码入口
+
+- 实现：`frontend/src/layouts/fa-header-bar/widgets/FaUserMenu.vue`——新增 `isEnvAdmin` computed（`userStore.ovMe?.is_env_admin === true`，判定来源 /ov_user/me，与现网 me?.is_env_admin 同源），修改密码入口 `<li>` 加 `v-if="!isEnvAdmin"`（对齐现网 `buildUserMenu` 的 `if (!isEnvAdmin) unshift` 语义）；「退出登录」不受影响（现网超管菜单仅保留 logout）。守卫在进入 Layout 页面前已加载 ovMe（登录流程/首导航 /ov_user/me），渲染时判定即正确。
+- 用例：`ov-user-menu.spec.ts` 补「超管账号（is_env_admin=true）不提供修改密码入口，仅保留退出登录」（双向断言：入口隐藏 + 注销仍在）；既有普通账号用例显式设 `is_env_admin=false`（双向另一侧）。
+
+### 缺口 ②：改密页超管仅显示 .env 提示
+
+- 实现：`frontend/src/views/ov/change-password/index.vue`——新增 `isEnvAdmin` computed；`isEnvAdmin` 时副标题与强制告警不渲染、ElForm（含提交与退出出口）不渲染，改为仅渲染 warning ElAlert（`data-testid="env-admin-hint"`）；标题固定「修改密码」（现网超管卡片标题口径）；对齐现网 `if (me?.is_env_admin) return Card(Title + Alert)` 分支。
+- 文案：`frontend/src/locales/langs/ov/change-password.zh.json` 新增 `envAdminHint`，值逐字现网「超管账号密码仅可通过 .env 配置修改，修改后重启服务生效」；en 自译（M13p 约定）。各 +1 行，无既有 key 改动。
+- 用例：`change-password-view.spec.ts` 补「超管账号（is_env_admin=true）仅显示 .env 提示，不渲染改密表单」（断言标题、提示逐字文案、无三个密码字段/提交/退出按钮、无强制告警）；helper 扩展 `isEnvAdmin` 参数；普通用户形态照常由既有 12 例回归覆盖（双向另一侧）。
+
+### 补齐轮门禁输出（原样）
+
+```
+$ cd frontend && pnpm install --frozen-lockfile
+✓ Lockfile passes supply-chain policies (verified 16h ago)
+Lockfile is up to date, resolution step is skipped
+Done in 152ms using pnpm v12.11.2
+
+$ cd frontend && pnpm run type-check
+$ vue-tsc --noEmit
+（无输出，exit 0）
+
+$ cd frontend && pnpm test
+$ vitest run
+
+ Test Files  48 passed (48)
+      Tests  489 passed (489)
+   Start at  07:17:26
+   Duration  32.71s (transform 98.21s, setup 0ms, import 235.90s, tests 61.28s, environment 122.98s)
+
+$ cd frontend && pnpm run build
+✓ built in 48.48s
+（exit 0）
+```
+
+用例总数：487 → **489**（补齐轮 +2：超管菜单形态、超管改密形态各 1；普通形态双向断言由既有用例显式化承载）。
+
+### 补齐轮改动面（逐文件）
+
+| 文件 | 类型 | 说明 |
+| --- | --- | --- |
+| `frontend/src/layouts/fa-header-bar/widgets/FaUserMenu.vue` | 修改（+5 行） | 缺口 ① 实现：isEnvAdmin computed + 入口 v-if 门控 |
+| `frontend/src/views/ov/change-password/index.vue` | 修改（+18/−8 行） | 缺口 ② 实现：is_env_admin 分支（仅提示无表单）+ 标题口径 |
+| `frontend/src/locales/langs/ov/change-password.zh.json` | 修改（+1 行） | `envAdminHint` 逐字现网文案 |
+| `frontend/src/locales/langs/ov/change-password.en.json` | 修改（+1 行） | `envAdminHint` 英文自译 |
+| `frontend/src/__tests__/ov-user-menu.spec.ts` | 修改（+31/−6 行） | 超管用例 + 普通用例显式 is_env_admin=false |
+| `frontend/src/__tests__/change-password-view.spec.ts` | 修改（+33/−3 行） | helper 扩展 + 超管改密形态用例 |
+| `frontend/src/__tests__/M17-AUDIT.md` | 修改 | §0/§8-2/§9-6/§25/§26 同步为已覆盖（补齐轮提交 sha） |
+| `.superpowers/sdd/2026-12-11-fa-migration/task-M17-report.md` | 修改 | 本「补齐轮」节 |
+
+冻结面复核：`frontend/contract/`、`frontend/scripts/contract-check.mjs` 零改动；`backend/`、`upstream/`、`docs/` 零改动。审计表两条对应行（§8-2/§9-6）与总账（§0：已覆盖 211 / 行为缺口 0）已同步。

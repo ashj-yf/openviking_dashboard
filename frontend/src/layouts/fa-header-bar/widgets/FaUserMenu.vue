@@ -54,7 +54,9 @@
             </div>
           </div>
           <ul class="py-4 mt-3 border-t border-line/80">
+            <!-- 超管账号 UI 禁改密：密码仅可经 .env 配置修改后重启生效（01 AUTH-3，现网 AppLayout buildUserMenu 口径） -->
             <li
+              v-if="!isEnvAdmin"
               class="flex items-center p-2 mb-3 select-none rounded-md cursor-pointer last:mb-0 hover:bg-(--el-color-primary)/10"
               @click="goPage('/change-password')"
             >
@@ -97,6 +99,10 @@ const userStore = useUserStore();
 
 const { info: userInfo } = storeToRefs(userStore);
 const userMenuPopover = ref();
+
+// .env 超管判定来自 /ov_user/me（OVMeOut.is_env_admin，后端按用户名判断）：
+// 超管不提供修改密码入口（密码仅可经 .env 轮换，现网 AppLayout 同语义）
+const isEnvAdmin = computed(() => userStore.ovMe?.is_env_admin === true);
 
 const userAvatar = computed(() => {
   const a = (userInfo.value as { avatar?: string })?.avatar?.trim();
