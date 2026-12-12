@@ -31,12 +31,14 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from alembic import command
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.pool import NullPool
 
+from app.config.path_conf import ALEMBIC_VERSION_DIR
 from app.config.setting import settings
 from app.core.base_model import MappedBase
 from app.core.database import create_async_engine_and_session
@@ -89,7 +91,12 @@ class ModuleEnv:
 
 
 async def _bootstrap_db(engine, session_factory) -> None:  # noqa: ANN001 - 引擎/工厂类型由工厂函数给出
-    """建表 → FA 种子导入（真实 ``__init_data`` 路径）→ 重置 admin 口令为已知值。
+    """建表 → 标记 alembic head → FA 种子导入（真实 ``__init_data`` 路径）→ 重置 admin 口令为已知值。
+
+    与 FA 空库自举路径对齐（``InitializeData.__apply_migrations``）：create_all 之后必须
+    ``stamp head``——本包在共享 PG 库（``TEST_DB_NAME``）上跑，后续包（ov_user 等）的
+    根应用 lifespan 会执行 ``alembic upgrade head``，不 stamp 会从零跑上游迁移、
+    撞上已裁剪模块的表（``example_demo`` 等）而炸掉整个包。
 
     PG 模式下每个模块夹具都先 drop_all：模块之间共享同一个 PG 库，靠全量重建隔离。
     """
@@ -97,6 +104,8 @@ async def _bootstrap_db(engine, session_factory) -> None:  # noqa: ANN001 - 引�
         if _TEST_DB_TYPE == "postgres":
             await conn.run_sync(MappedBase.metadata.drop_all)
         await conn.run_sync(MappedBase.metadata.create_all)
+    if any(p.name != "__init__.py" for p in ALEMBIC_VERSION_DIR.glob("*.py")):
+        await asyncio.to_thread(command.stamp, _alembic_config(), "head")
     async with session_factory() as db, db.begin():
         # FA 启动的真实种子导入路径（私有方法；仓库测试已有先例：test_initialize_data_unit.py）
         await InitializeData()._InitializeData__init_data(db)  # noqa: SLF001
@@ -106,6 +115,15 @@ async def _bootstrap_db(engine, session_factory) -> None:  # noqa: ANN001 - 引�
             .where(UserModel.username == "admin")
             .values(password=await PwdUtil.ahash_password("admin123"))
         )
+
+
+def _alembic_config():
+    """与 FA 启动同源的 alembic 配置（对齐 ``InitializeData.__apply_migrations``）。"""
+    from alembic.config import Config
+
+    from app.config.path_conf import BASE_DIR
+
+    return Config(str(BASE_DIR / "alembic.ini"))
 
 
 @asynccontextmanager

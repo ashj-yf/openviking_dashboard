@@ -19,11 +19,14 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.pool import NullPool
 
+from app.config.path_conf import ALEMBIC_VERSION_DIR
 from app.config.setting import settings
 from app.core.base_model import MappedBase
 from app.core.database import create_async_engine_and_session
@@ -71,10 +74,15 @@ class AuditEnv:
 
 
 async def _bootstrap_db(engine, session_factory) -> None:  # noqa: ANN001
+    """建表 → 标记 alembic head → FA 种子导入（对齐 FA 空库自举路径，理由见 ov_rbac 包同款注释）。"""
     async with engine.begin() as conn:
         if _TEST_DB_TYPE == "postgres":
             await conn.run_sync(MappedBase.metadata.drop_all)
         await conn.run_sync(MappedBase.metadata.create_all)
+    if any(p.name != "__init__.py" for p in ALEMBIC_VERSION_DIR.glob("*.py")):
+        from app.config.path_conf import BASE_DIR
+
+        await asyncio.to_thread(command.stamp, Config(str(BASE_DIR / "alembic.ini")), "head")
     async with session_factory() as db, db.begin():
         await InitializeData()._InitializeData__init_data(db)  # noqa: SLF001 - FA 启动的真实种子导入路径
     async with session_factory() as db, db.begin():

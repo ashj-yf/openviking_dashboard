@@ -130,6 +130,9 @@ def test_logs_time_boundary_inclusive(audit_env: AuditEnv, audit_accounts: dict,
     cst = timezone(timedelta(hours=8))
     aware = {item["id"] for item in _get_logs(client, headers, start=_T1.astimezone(cst).isoformat()).json()["data"]["items"]}
     assert aware == at_start
+    # 不带时区的入参按 UTC 口径（与带时区 UTC 形态同结果）
+    naive = {item["id"] for item in _get_logs(client, headers, start=_T1.replace(tzinfo=None).isoformat()).json()["data"]["items"]}
+    assert naive == at_start
 
 
 def test_logs_ordering_desc(audit_env: AuditEnv, audit_accounts: dict, seeded_audit_rows: dict) -> None:
