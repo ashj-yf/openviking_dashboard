@@ -135,7 +135,7 @@ function setupRole(role: string, opts: { menu?: boolean } = {}) {
   const pinia = createPinia();
   setActivePinia(pinia);
   const userStore = useUserStore();
-  userStore.ovMe = { ...OV_ME_BASE, role };
+  userStore.ovMe = { ...OV_ME_BASE, role: role as "admin" | "team_admin" | "user" };
   userStore.ovMeLoaded = true;
   const menuStore = useMenuStore();
   menuStore.menuList = (MENU_BY_ROLE[role] ?? []) as never;
