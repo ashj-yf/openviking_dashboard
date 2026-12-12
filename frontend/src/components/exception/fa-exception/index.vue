@@ -6,14 +6,19 @@
         <span>{{ AppConfig.systemInfo.name }}</span>
       </div>
 
-      <h1 class="exception-code">{{ data.title }}</h1>
+      <!-- 有 code 时：大号异常码为视觉主体（现网 antd Result 的 status 图示位），标题降为普通标题行 -->
+      <template v-if="data.code">
+        <h1 class="exception-code">{{ data.code }}</h1>
+        <h2 class="exception-title">{{ data.title }}</h2>
+      </template>
+      <h1 v-else class="exception-code">{{ data.title }}</h1>
       <p class="exception-desc">{{ data.desc }}</p>
 
       <div class="exception-actions">
         <ElButton type="primary" size="large" v-ripple @click="backHome">
           {{ data.btnText }}
         </ElButton>
-        <ElButton size="large" @click="backPrev">返回上一页</ElButton>
+        <ElButton v-if="showBack" size="large" @click="backPrev">返回上一页</ElButton>
       </div>
     </div>
   </div>
@@ -83,6 +88,13 @@
   -webkit-background-clip: text;
 }
 
+.exception-title {
+  margin: 18px 0 0;
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--fa-text-1, var(--el-text-color-primary));
+}
+
 .exception-desc {
   margin: 10px 0 0;
   font-size: 15px;
@@ -117,17 +129,22 @@ const router = useRouter();
 const userStore = useUserStore();
 
 interface ExceptionData {
-  /** 标题 */
+  /** 标题（无 code 时作为大号异常码展示；有 code 时为普通标题行） */
   title: string;
   /** 描述 */
   desc: string;
   /** 按钮文本 */
   btnText: string;
   /** 图片地址 */
-  imgUrl: string;
+  imgUrl?: string;
+  /** 大号异常码（可选；提供时 title 降为普通标题行，对齐现网 antd Result 层级） */
+  code?: string;
 }
 
-withDefaults(defineProps<{ data: ExceptionData }>(), {});
+withDefaults(defineProps<{ data: ExceptionData; showBack?: boolean }>(), {
+  // M15a.3：现网错误页只有「返回首页」；403/404 以 show-back=false 关掉 FA 壳的「返回上一页」
+  showBack: true,
+});
 
 const { homePath } = useCommon();
 

@@ -1,12 +1,14 @@
-<!-- 403页面 -->
+<!-- 403页面（M15a.3 文案对齐现网 ForbiddenPage：标题/副文/按钮逐字） -->
 <template>
   <FaException
     :data="{
-      title: '403',
-      desc: $t('exceptionPage.403'),
+      code: '403',
+      title: $t('exceptionPage.403'),
+      desc: $t('exceptionPage.403Desc'),
       btnText: $t('exceptionPage.gohome'),
       imgUrl,
     }"
+    :show-back="false"
   />
 </template>
 

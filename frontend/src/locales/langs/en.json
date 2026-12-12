@@ -826,8 +826,10 @@
   },
   "exceptionPage": {
     "401": "Sorry, you don't have permission to access this page.",
-    "403": "Sorry, you do not have permission to access this page",
-    "404": "Sorry, the page you are trying to access does not exist",
+    "403": "No Access",
+    "403Desc": "This account does not have permission to access this page; contact the platform or team administrator to request access.",
+    "404": "Page Not Found",
+    "404Desc": "Path {path} does not exist or is not yet available",
     "500": "Sorry, there was an error on the server",
     "gohome": "Go Home",
     "noPermission": "Sorry, you don't have permission to access this page.",
