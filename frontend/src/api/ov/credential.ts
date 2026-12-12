@@ -14,30 +14,24 @@
  *
  * 说明：
  * - 路径不带 `VITE_APP_BASE_API` 前缀，由 `request` 的 baseURL 统一补齐；
- * - 类型暂为手写（对齐现网 `api.generated.ts` 的 `CredentialView` / `RevealedKeyOut`），M15 生成类型落地后替换；
+ * - 类型层为契约生成类型别名（M15b：`@/api/generated/api.generated` 的 `OVCredentialView`
+ *   / `OVRevealedKey`，与后端快照逐名对账），调用函数签名与行为零变化；
  * - reveal/copy/regenerate 的成功提示由页面按现网行为给出（「已复制」「旧 key 已失效…」），
  *   故关闭拦截器默认成功提示。
  */
+import type {
+  OVCredentialView as OVCredentialViewSchema,
+  OVRevealedKey as OVRevealedKeySchema,
+} from "@/api/generated/api.generated";
 import { request, type ExtendedRequestConfig } from "@utils";
 
 const API_PATH = "/ov_credential";
 
-/** `GET /ov_credential` 响应 `data`（`CredentialView`：仅打码视图，永不含明文 key） */
-export interface OVCredentialView {
-  endpoint: string;
-  account_id: string;
-  ov_user_id: string;
-  has_key: boolean;
-  key_masked?: string | null;
-  key_hint?: string | null;
-  seed_used: boolean;
-  key_synced_at?: string | null;
-}
+/** `GET /ov_credential` 响应 `data`（契约 `OVCredentialView`：仅打码视图，永不含明文 key） */
+export type OVCredentialView = OVCredentialViewSchema;
 
-/** reveal / copy / regenerate 响应 `data`（`RevealedKeyOut`：打码视图 + 明文 key） */
-export interface OVRevealedKey extends OVCredentialView {
-  key: string;
-}
+/** reveal / copy / regenerate 响应 `data`（契约 `OVRevealedKey`：打码视图 + 明文 key） */
+export type OVRevealedKey = OVRevealedKeySchema;
 
 export const OVCredentialAPI = {
   /** 获取当前用户的凭证打码视图 */
