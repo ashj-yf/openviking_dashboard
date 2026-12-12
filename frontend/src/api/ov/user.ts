@@ -15,122 +15,65 @@
  *
  * 说明：
  * - 路径不带 `VITE_APP_BASE_API` 前缀，由 `request` 的 baseURL 统一补齐；
- * - 类型暂为手写（对齐现网生成类型 `api.generated.ts` 的 `/api/v1/users` 各操作 schema + 新信封），
- *   生成类型于 M15 落地后替换（DEC-052）；
+ * - 类型层为契约生成类型别名（M15b：`@/api/generated/api.generated` 的 `OVMeOutSchema` /
+ *   `OVChangePasswordRequest` / `OVUserOut` / `OVUserCreateRequest` / `OVUserProvisionRequest` /
+ *   `OVUserRoleRequest` / `OVUserResetPasswordRequest` / `OVKeyRegenerateRequest` /
+ *   `OVUserSyncReport`，与后端快照逐名对账），调用函数签名与行为零变化；契约对 KPI/展示
+ *   字段未给 required 约束（后端带默认值），生成类型相应放宽；
+ *   `role` 契约为 string（三档语义由后端 `dashboard_role_of` 保证，前端窄化 union 随替换删除）；
+ * - `OVUserRoleValue` 保持前端窄化两档字面量：与契约各请求 schema 的 role 枚举
+ *   （"team_admin" | "user"）语义等价，供视图层 props 消费（M15b 报告 §3 记录）；
  * - 改密只走本模块，不再调用 FA 原生 `PUT /system/user/password/change`
  *   （后者为冻结上游实现，不清 `must_change_password`、无 `.env` 超管禁改守卫）；
  * - 管理端方法全部关闭拦截器的默认成功 / 错误提示：现网这些操作的成功提示与错误展示
  *   都由页面按各自文案就地处理（避免双重提示）。
  */
+import type {
+  OVChangePasswordRequest,
+  OVKeyRegenerateRequest,
+  OVMeOutSchema,
+  OVUserCreateRequest,
+  OVUserOut,
+  OVUserProvisionRequest,
+  OVUserResetPasswordRequest,
+  OVUserRoleRequest,
+  OVUserSyncReport as OVUserSyncReportSchema,
+} from "@/api/generated/api.generated";
 import { request, type ExtendedRequestConfig } from "@utils";
 
 const API_PATH = "/ov_user";
 
-/** OV 三档角色 */
-export type OVUserRole = "admin" | "team_admin" | "user";
+/** `GET /ov_user/me` 响应 `data`（契约 `OVMeOutSchema`，M15b 生成类型别名；role 三档语义由后端保证） */
+export type OVMeOut = OVMeOutSchema;
 
-/** `GET /ov_user/me` 响应 `data`（`OVMeOutSchema`） */
-export interface OVMeOut {
-  id: number;
-  username: string;
-  role: OVUserRole;
-  is_active: boolean;
-  tenant_id: number | null;
-  account_id: string | null;
-  ov_user_id: string | null;
-  ov_role: string | null;
-  /** 是否持有 OV 托管密钥（永不返回密文/明文 key） */
-  has_ov_key: boolean;
-  key_synced_at: string | null;
-  /** 强制改密门禁标记（唯一来源） */
-  must_change_password: boolean;
-  /** 是否为 `.env` 权威超管（UI 禁改） */
-  is_env_admin: boolean;
-}
+/** `POST /ov_user/change-password` 请求体（契约 `OVChangePasswordRequest`，M15b 生成类型别名） */
+export type OVChangePasswordPayload = OVChangePasswordRequest;
 
-/** `POST /ov_user/change-password` 请求体 */
-export interface OVChangePasswordPayload {
-  old_password: string;
-  new_password: string;
-}
+// ────────────── 管理端类型（契约 `/ov_user` 各操作 schema） ──────────────
 
-// ────────────── 管理端类型（对齐现网 `api.generated.ts` 的 `/api/v1/users` 各操作 schema） ──────────────
-
-/** Dashboard 管理端可指定的两档角色（`UserRoleRequest`；创建时未选团队强制 user） */
+/** Dashboard 管理端可指定的两档角色（与契约 `OVUserRoleRequest.role` 枚举等价；创建时未选团队强制 user） */
 export type OVUserRoleValue = "team_admin" | "user";
 
-/** `GET /ov_user` 列表项（`UserOut`）——管理接口永不返回密文 / 明文 key */
-export interface OVUserListItem {
-  id: number;
-  username: string;
-  role: string;
-  auth_source: "local" | "ldap";
-  is_active: boolean;
-  tenant_id: number | null;
-  account_id: string | null;
-  ov_user_id: string | null;
-  ov_role: string | null;
-  has_key: boolean;
-  /** "current" | "pending"：待签发行以 pending 标识 */
-  key_state: "current" | "pending";
-  key_synced_at: string | null;
-  must_change_password: boolean;
-  last_login_at: string | null;
-  created_at: string | null;
-  /** `.env` 权威超管：UI 禁改、不标「未开通」、无开通入口 */
-  is_env_admin: boolean;
-}
+/** `GET /ov_user` 列表项（契约 `OVUserOut`，M15b 生成类型别名）——管理接口永不返回密文 / 明文 key */
+export type OVUserListItem = OVUserOut;
 
-/** `POST /ov_user` 请求体（`UserCreateRequest`）；role 契约必填但标注 @default user */
-export interface OVUserCreatePayload {
-  username: string;
-  password: string;
-  /** 仅平台管理员随请求发送（team_admin 由后端按会话身份强制）；未选团队时不携带 */
-  tenant_id?: number;
-  /** 留空则与登录名一致（后端语义） */
-  ov_user_id?: string;
-  role?: OVUserRoleValue;
-  seed?: string;
-}
+/** `POST /ov_user` 请求体（契约 `OVUserCreateRequest`，M15b 生成类型别名） */
+export type OVUserCreatePayload = OVUserCreateRequest;
 
-/** `POST /ov_user/{user_id}/provision` 请求体（`UserProvisionRequest`） */
-export interface OVUserProvisionPayload {
-  tenant_id: number;
-  role: OVUserRoleValue;
-  ov_user_id?: string;
-  seed?: string;
-}
+/** `POST /ov_user/{user_id}/provision` 请求体（契约 `OVUserProvisionRequest`，M15b 生成类型别名） */
+export type OVUserProvisionPayload = OVUserProvisionRequest;
 
-/** `PATCH /ov_user/{user_id}/role` 请求体（`UserRoleRequest`） */
-export interface OVUserRolePayload {
-  role: OVUserRoleValue;
-}
+/** `PATCH /ov_user/{user_id}/role` 请求体（契约 `OVUserRoleRequest`，M15b 生成类型别名） */
+export type OVUserRolePayload = OVUserRoleRequest;
 
-/** `POST /ov_user/{user_id}/reset-password` 请求体（`UserResetPasswordRequest`） */
-export interface OVUserResetPasswordPayload {
-  new_password: string;
-  /** 联动重签：旧 key 立即失效 */
-  regenerate_key: boolean;
-  /** 仅联动重签时有意义 */
-  seed?: string | null;
-}
+/** `POST /ov_user/{user_id}/reset-password` 请求体（契约 `OVUserResetPasswordRequest`，M15b 生成类型别名） */
+export type OVUserResetPasswordPayload = OVUserResetPasswordRequest;
 
-/** `POST /ov_user/{user_id}/regenerate-key` 请求体（`KeyRegenerateRequest`） */
-export interface OVKeyRegeneratePayload {
-  seed?: string | null;
-}
+/** `POST /ov_user/{user_id}/regenerate-key` 请求体（契约 `OVKeyRegenerateRequest`，M15b 生成类型别名） */
+export type OVKeyRegeneratePayload = OVKeyRegenerateRequest;
 
-/** `POST /ov_user/{user_id}/sync` 响应 `data`（`UserSyncReport`）——只读校准报告 */
-export interface OVUserSyncReport {
-  account_id: string;
-  ov_user_id: string;
-  /** OV 侧是否存在该用户 */
-  ov_exists: boolean;
-  local_ov_role: string | null;
-  ov_role: string | null;
-  /** 本地与 OV 侧角色是否一致 */
-  consistent: boolean;
-}
+/** `POST /ov_user/{user_id}/sync` 响应 `data`（契约 `OVUserSyncReport`，M15b 生成类型别名）——只读校准报告 */
+export type OVUserSyncReport = OVUserSyncReportSchema;
 
 export const OVUserAPI = {
   /** 获取当前登录用户的 OV 身份上下文（含 must_change_password 门禁标记） */

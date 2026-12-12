@@ -246,7 +246,8 @@ function handleTenantChange(value: number | undefined): void {
 }
 
 /** OV 角色：admin → 团队管理员；user → 普通用户；其余（含未开通 null）→ —（现网口径） */
-function formatOvRole(ovRole: string | null): string {
+// ov_role 契约可缺省（M15b 生成类型为 string | null | undefined），缺省与 null 同走「—」占位（运行时零变化）
+function formatOvRole(ovRole: string | null | undefined): string {
   if (ovRole === "admin") return t("ovUser.list.roleTeamAdmin");
   if (ovRole === "user") return t("ovUser.list.roleUser");
   return "—";
