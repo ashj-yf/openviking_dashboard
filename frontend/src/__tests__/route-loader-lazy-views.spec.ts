@@ -21,6 +21,7 @@ vi.mock("@/router/routes", () => ({
 }));
 
 import { ComponentLoader, hasViewComponent } from "@/router/route-loader";
+import { OV_VIEW_PATHS } from "@/views/ov";
 
 describe("route-loader 懒加载视图契约（M15a.8）", () => {
   it("已存在视图返回动态导入函数（Vue Router 按需拉取 chunk）", () => {
@@ -56,5 +57,32 @@ describe("route-loader 懒加载视图契约（M15a.8）", () => {
     const loader = new ComponentLoader();
     expect(loader.exists("ov/tenant/index")).toBe(true);
     expect(loader.exists("m15a_missing/not-exist/index")).toBe(false);
+  });
+
+  it("M15a.10：OV_VIEW_PATHS 11 条逐一可解析（页面路由 → 真实视图文件）", () => {
+    const entries = Object.entries(OV_VIEW_PATHS);
+    expect(entries).toHaveLength(11);
+    for (const [routePath, viewPath] of entries) {
+      expect(
+        hasViewComponent(viewPath),
+        `页面路由 ${routePath} 的视图 ${viewPath} 必须存在`
+      ).toBe(true);
+    }
+    // 静态页与动态菜单页的覆盖面：改密页 + 租户列表/详情 + 用户 + 凭证 + 审计 + 总览 + browse 四页
+    expect(Object.keys(OV_VIEW_PATHS).sort()).toEqual(
+      [
+        "/audit-logs",
+        "/browse/resources",
+        "/browse/sessions",
+        "/browse/search",
+        "/browse/skills",
+        "/change-password",
+        "/credentials",
+        "/overview",
+        "/tenants",
+        "/tenants/:id",
+        "/users",
+      ].sort()
+    );
   });
 });
