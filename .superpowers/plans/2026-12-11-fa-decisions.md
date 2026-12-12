@@ -495,3 +495,22 @@
 **理由**：拆分口径与 M13（DEC-053）一致，保持三任务文件零重叠以适配并发 ≤3 的窗口；AsUserBar 随域走避免 M15 回改 M14 页面文件；echarts 澄清防止实现者按计划字面新增依赖偏离「不增减功能」原则。
 
 **代价**：若 M14b 的请求层有缺口，M14c 开工时需 NEEDS_CONTEXT 往返一次（简报已把 15 接口逐条列表，风险低）；M15 收口时若发现全局代看入口需求（非 browse 页内），需追加小任务。
+
+### DEC-056（2026-12-12）：现网 7 个非页面测试文件的归属；不引入 MSW；M17 范围收窄
+
+**问题**：现网前端 24 个测试文件、221 个用例。DEC-053 把页面测试分摊给各页面任务后，有 7 个非页面测试文件在 M12–M15 简报里没有归属：`api/client.test.ts`（13）、`auth/permissions.test.ts`（`it.each` ×3）、`auth/permissions-guard.test.tsx`（4）、`auth/token-store.test.ts`（3）、`components/HealthDot.test.tsx`（3）、`layouts/AppLayout.test.tsx`（2）、`router/AppRoutes.test.tsx`（5）。另外计划 M17 写了「MSW」，而 M12 落地的测试口径是 `vi.mock` 模块级替身。
+
+**裁定**：
+1. **测试随实现走**（与 DEC-053 同一原则）。由 M15 实现的全局件，其现网用例随 M15 落地：
+   - `permissions.test.ts` → M15 权限门禁（OV 域权限矩阵：审计、总览的新增权限点）；
+   - `permissions-guard.test.tsx`、`router/AppRoutes.test.tsx` → M15 路由守卫与路由矩阵（含 DEC-036 的角色首页跳转、强制改密拦截、未登录重定向）；
+   - `components/HealthDot.test.tsx` → M15：全局健康指示器是布局壳挂件（调 M11 重建的 `/healthz`，30s 轮询，绿 / 黄 / 红三态 + 版本号 Tooltip），不在总览页内，不归 M14a。
+2. **M17**（前端测试重写）范围收窄为三件事：(a) 全局对照核对——汇总 M12 / M13 / M14 各任务报告的「旧用例 → 新用例」对照表，核对 24 个文件 221 个用例逐条有去向，补漏；(b) 对上游代码的等价覆盖补测——`client.test.ts`、`token-store.test.ts`、`AppLayout.test.tsx` 的行为意图在 FA 基座（`request`、token 存储、布局）上的等价覆盖，用黑盒测试写，不改上游文件；(c) 权限门禁矩阵的交叉断言（三角色 × 页面）。拦截器 401 单次重放上限（DEC-051）的测试随 M15 改拦截器时落地，不归 M17。
+3. **不引入 MSW**：沿用 M12 的 `vi.mock` 模块级替身口径，M13 / M14 简报一致。现网 4 个用 MSW 的文件（`browse.test.ts`、`client.test.ts`、`AsUserBar.test.tsx`、`UserListPage.test.tsx`）在 FA 下的等价写法是模块替身 + `contentDownload` 的全局 `fetch` 替身。MSW 提供的「真实请求管线」验证改由 M15 收口后的浏览器冒烟与 M20 真机验收覆盖。
+4. `ldap/LdapConfigPage.test.tsx`（5）随 D6 剔除。
+
+**备选**：(i) M17 保留原范围（6.0 人日，含 MSW 全量重写）——会与各页面任务已落地的用例重复，且引入新 devDependency 要动 lockfile；(ii) 7 个文件全部归 M17——实现与测试分离，违反「测试随实现走」，且 M17 在 M15 之后才开工，守卫行为要到很晚才有测试保护。
+
+**理由**：避免重复劳动与依赖变更；全局件由 M15 实现，测试同步落地才有保护；上游代码的等价覆盖是独立的核对工作，适合 M17 一次做全。
+
+**代价**：M17 计划估点 6.0，实际工作量约 2.0——看板人日按计划数计不重估，只在变更日志留痕；请求管线的自动化验证变薄，依赖冒烟与真机验收兜底。
