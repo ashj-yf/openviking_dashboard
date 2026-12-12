@@ -52,7 +52,7 @@
     "success": false
   }
   ```
-  - **`OpenVikingError` 专项处理器（M3 必落）**：注册独立 `@app.exception_handler(OpenVikingError)`，返回 `ErrorResponse(msg=exc.message, code=exc.status_code, status_code=exc.status_code, data={"ov_status": exc.status_code})`。
+  - **`OpenVikingError` 专项处理器（M3 必落）**：注册独立 `@app.exception_handler(OpenVikingError)`，返回 `ErrorResponse(msg=exc.message, code=exc.status_code, status_code=exc.status_code, data={"ov_status": exc.status_code})` **修订（DEC-051）**：当 `exc.status_code == 401` 时对外返回 HTTP `502`、`code=502`，`data` 仍为 `{"ov_status": 401}`——FA 前端的 HTTP 拦截器把任何 HTTP 401 当作会话失效，执行「刷新令牌 + 重放请求」且没有重试上限，透传 OV 的 401 会让浏览器无限循环；其余状态码照旧透传。
   - **关键源码陷阱提示（供 M3）**：FA 上游 `custom_exception_handler`（`app/core/exceptions.py:166-181`，第 180 行）在 `ENVIRONMENT == PROD` 时会强制置 `expose_data = None`！因此 `OpenVikingError` **绝不可**降级复用 `CustomException` 抛出，必须走独立 `OpenVikingError` handler，确保生产环境始终透传 `data={"ov_status": exc.status_code}`。
 - **信封豁免项（仅 2 处）**：
   1. `GET /healthz`：原样 JSON `{status, db, openviking, version}`，HTTP `200`（`db=true`）或 `503`（`db=false`）。
