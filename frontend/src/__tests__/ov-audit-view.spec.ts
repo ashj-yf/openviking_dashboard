@@ -6,11 +6,11 @@
  *
  * 时间口径：夹具与断言一律用带时区偏移（Z 结尾）的 ISO 串；fmtDateTime 按 UTC 渲染，与时区无关。
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia, type Pinia } from "pinia";
 import { nextTick } from "vue";
 import { createI18n } from "vue-i18n";
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import zh from "@/locales/langs/zh.json";
 import zhOvAudit from "@/locales/langs/ov/audit.zh.json";
 import { ElDatePicker, ElSelect } from "element-plus";
@@ -115,12 +115,22 @@ async function mountAuditPage(role: "admin" | "team_admin"): Promise<VueWrapper>
     fallbackLocale: "zh",
     messages: { zh: zhMessages },
   });
+  // 挂载约定（同 M13a tenant 页 spec）：attachTo 文档树 + 关闭 VTU 的 Transition stub
   const wrapper = mount(AuditPage, {
-    global: { plugins: [pinia, i18n] },
+    global: { plugins: [pinia, i18n], stubs: { transition: false } },
+    attachTo: document.body,
   });
   await flushPromises();
+  mounted.push(wrapper);
   return wrapper;
 }
+
+/** attachTo 挂载的 wrapper 须显式卸载，避免 DOM 在用例间残留 */
+const mounted: VueWrapper[] = [];
+afterEach(() => {
+  while (mounted.length) mounted.pop()?.unmount();
+  document.body.innerHTML = "";
+});
 
 function findButton(wrapper: VueWrapper, text: string) {
   const button = wrapper.findAll("button").find((b) => b.text().includes(text));

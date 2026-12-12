@@ -7,9 +7,9 @@
  * 替身接口（DEC-052）：`/ov_credential/*` 后端 M7 落地，接口模块以 vi.mock 替身；
  * 剪贴板以 vi.mock 的 useClipboard 桩替身分别模拟成功与失败（现网以 navigator.clipboard.writeText 桩）。
  */
-import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createI18n } from "vue-i18n";
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import zh from "@/locales/langs/zh.json";
 import zhOvCredential from "@/locales/langs/ov/credential.zh.json";
 import { HttpError } from "@utils";
@@ -106,7 +106,9 @@ function envelope(data: unknown) {
 /** 测试用消息与 `@/locales` 的加载结果一致：两个大文件 + OV 凭证域分域文案 */
 const zhMessages = { ...zh, ...zhOvCredential };
 
-async function mountCredentialPage(viewFixture: typeof VIEW = VIEW) {
+/** 挂载约定（同 M13a tenant 页 spec）：attachTo 文档树 + 关闭 VTU 的 Transition stub，
+ *  保证 Element Plus 弹窗 destroy-on-close 与关闭过渡在 jsdom 下的真实行为可达 */
+async function mountCredentialPage(viewFixture: OVCredentialView = VIEW) {
   mocks.getView.mockResolvedValue(envelope(viewFixture));
   const i18n = createI18n({
     legacy: false,
@@ -115,11 +117,20 @@ async function mountCredentialPage(viewFixture: typeof VIEW = VIEW) {
     messages: { zh: zhMessages },
   });
   const wrapper = mount(CredentialViewPage, {
-    global: { plugins: [i18n] },
+    global: { plugins: [i18n], stubs: { transition: false } },
+    attachTo: document.body,
   });
   await flushPromises();
+  mounted.push(wrapper);
   return wrapper;
 }
+
+/** attachTo 挂载的 wrapper 须显式卸载，避免 DOM 在用例间残留 */
+const mounted: VueWrapper[] = [];
+afterEach(() => {
+  while (mounted.length) mounted.pop()?.unmount();
+  document.body.innerHTML = "";
+});
 
 /** 按可见文案定位按钮（现网以可访问名定位，意图不变） */
 function findButton(wrapper: Awaited<ReturnType<typeof mountCredentialPage>>, text: string) {
@@ -226,7 +237,8 @@ describe("我的凭证页（/credentials）", () => {
     expect(mocks.messageWarning).toHaveBeenCalledWith(
       expect.objectContaining({ message: "旧 key 已失效，请重新配置所有设备" })
     );
-    // 弹窗关闭（jsdom 下关闭过渡不结束，DOM 仍在；以弹窗 model 值断言页面行为）
+    // 弹窗关闭：jsdom 下 destroy-on-close 的卸载要等关闭过渡结束（不随 flushPromises 完成），
+    // DOM 仍在；以弹窗 model 值断言页面行为（同 M13a 挂载约定下 isVisible 口径）
     expect(wrapper.findComponent(RegenerateOwnKeyDialog).props("modelValue")).toBe(false);
   });
 
