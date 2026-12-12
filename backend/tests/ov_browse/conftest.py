@@ -18,6 +18,7 @@ drop_all + create_all 重置），建表 → ``stamp head`` → FA 种子导入 
 """
 
 import asyncio
+import gc
 import json
 import os
 import tempfile
@@ -85,8 +86,14 @@ def _ov_transport_sandbox() -> AsyncGenerator[None, None]:
 
 @pytest.fixture(autouse=True)
 def _assert_no_leaked_ov_clients() -> Generator[None, None, None]:
-    """每个用例结束后：进程内所有存活 OVClient 的连接池必须已关闭（M10 明文纪律之外的连接纪律）。"""
+    """每个用例结束后：进程内所有存活 OVClient 的连接池必须已关闭（M10 明文纪律之外的连接纪律）。
+
+    ``_active_clients`` 是弱引用集合：断言前必须先 ``gc.collect()`` 强制回收循环引用
+    （``-W error`` 下异常链会持有帧引用，gc 时机竞争会让已正常关闭的 client 因引用
+    尚未释放而被误判为泄漏）。
+    """
     yield
+    gc.collect()
     leaked = [
         client
         for client in list(ov_client._active_clients)  # noqa: SLF001 - 测试观察 M4 的存活集合

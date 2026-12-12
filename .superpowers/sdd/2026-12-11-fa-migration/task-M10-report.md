@@ -202,3 +202,45 @@ tests/ov_rbac tests/ov_user tests/ov_credential（PG 回归）：166 passed in 1
 2. **GZip 与 Content-Length**（详见 §6）：基座 `CustomGZipMiddleware` 对 gzip 压缩响应剥离 `Content-Length`；转发逻辑本身已实现并有单测（identity 编码路径 + 构造对象级断言）。
 3. **M14b 下载错误解析形态**（详见 §6）：前端按旧形态解析错误，FA 信封下退化为兜底文案，需 M14/M15 调整。
 4. **`request.client` 为空的防御**：直连 `make_request` 场景无 client 时 `ip=None`（TestClient 场景为 `testclient`），与现网"无 IP 就空"的审计行为一致。
+
+## 修复轮 1（集成门禁缺陷）
+
+### 缺陷摘要
+
+集成层全量 `pytest -W error` 出现 19 errors——全部是 `tests/ov_browse/test_m10_audit.py` 的 `ERROR at teardown`：`conftest.py:95` 的 `_assert_no_leaked_ov_clients` 断言失败（「用例结束后仍有未关闭的 OVClient」）。首个用例建立泄漏状态后同文件 19 例全 error，GC 窗口后回收，后续文件恢复全绿。
+
+### 根因归因（推翻首报的「并发干扰」结论）
+
+`_active_clients` 是 `weakref.WeakSet`。`-W error` 模式下某些 warning 升级为异常，异常对象 + traceback 持有帧引用，使处于引用循环中的 OVClient 只能依赖分代 GC 回收；全量执行窗口内 GC 尚未运行 → WeakSet 仍持有该实例（存活但未 `aclose`）→ 泄漏断言误报。
+
+首报关切 #5 把这次失败归因为「单包子集与全量并发运行的偶发干扰」、把其后一次全绿运行为「可信证据」——**该归因被推翻**：控制器在集成层（无并发）稳定复现 19 errors；我看到的「全绿」是 GC 时序偶然，不是可信绿。弱引用泄漏检测在断言前强制 GC 是标准前置步骤，本包夹具漏掉了它。
+
+### 修复内容
+
+`backend/tests/ov_browse/conftest.py` 的 `_assert_no_leaked_ov_clients`（单一文件改动）：
+
+1. import 区按排序补 `import gc`；
+2. `yield` 之后、`leaked` 推导之前加 `gc.collect()`；
+3. fixture docstring 补充：弱引用集合断言前必须强制回收循环引用（`-W error` 下异常链持有帧引用，gc 时机竞争会把已正常关闭的 client 误判为泄漏）。
+
+### 门禁输出原样
+
+`uv run ruff check tests/ov_browse/conftest.py`：
+
+```
+All checks passed!
+```
+
+`PYTHONIOENCODING=utf-8 uv run pytest -q`（全量 SQLite）：
+
+```
+1243 passed, 103 skipped in 263.96s (0:04:23)
+```
+
+`PYTHONIOENCODING=utf-8 uv run pytest -W error -q`（全量 SQLite）：
+
+```
+1243 passed, 103 skipped in 261.48s (0:04:21)
+```
+
+（本 worktree 基线不含 overview 包与矩阵归一，计数以 1243 = 1122 基线 + 121 新增 为准；两跑均零 errors 零 FAILED，`grep -cE "^ERROR|^FAILED"` 双零。）
