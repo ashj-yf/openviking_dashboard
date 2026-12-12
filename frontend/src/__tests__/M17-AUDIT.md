@@ -12,13 +12,13 @@
 | 计数口径 | 现网块（it/test 块） | 现网运行时用例（it.each 展开） |
 | --- | --- | --- |
 | 现网 23 spec 全部用例 | 220 | 232 |
-| 已覆盖（含 4 条本任务补齐的测试缺口） | 209 | 221 |
+| 已覆盖（含 4 条本任务补齐的测试缺口，补齐提交 `5a40a9d`） | 209 | 221 |
 | 跳过（D6 无 LDAP / R-2） | 7 | 7 |
 | 不适用 | 2 | 2 |
 | 行为缺口（报控制器裁定，FA 无对应实现） | 2 | 2 |
 | （清单外）LdapConfigPage.test.tsx | 5 | 5 → 全部跳过（R-2：D6 裁决不迁 LDAP） |
 
-- 本任务补齐的测试缺口 4 条：现网 LoginPage「账密错误」、AppLayout「普通账号包含修改密码入口」、client.test「存在/无 token 时 Authorization 头」2 条。
+- 本任务补齐的测试缺口 4 条（提交 `5a40a9d`）：现网 LoginPage「账密错误」、AppLayout「普通账号包含修改密码入口」、client.test「存在/无 token 时 Authorization 头」2 条。补齐后 FA 侧 48 文件 / 487 用例全绿（基线 483 + 4）。
 - 行为缺口 2 条（不动实现，报控制器裁定）：AppLayout「超管账号不提供修改密码入口」、ChangePasswordPage「超管账号仅显示 .env 提示，不提供表单」。
 
 ## 1. src/api/browse-fs.test.ts（7 例 → ov-browse-api.spec.ts）
@@ -51,8 +51,8 @@
 
 | # | 现网用例 | FA 对应 | 状态 |
 | --- | --- | --- | --- |
-| 1 | 存在 token 时附带 Authorization: Bearer 头 | http-error-message「存在 token 时请求自动携带 Authorization: Bearer 头」（本任务补齐，走真实拦截器 adapter）＋ ov-browse-api 下载路径 Bearer 头断言 | 缺口 → 已覆盖（本任务补齐提交） |
-| 2 | 无 token 时不发送 Authorization 头 | http-error-message「无 token 时不发送 Authorization 头」（本任务补齐）＋ ov-browse-api「未登录时不带 Authorization 头」 | 缺口 → 已覆盖（本任务补齐提交） |
+| 1 | 存在 token 时附带 Authorization: Bearer 头 | http-error-message「存在 token 时请求自动携带 Authorization: Bearer 头」（真实拦截器 adapter）＋ ov-browse-api 下载路径 Bearer 头断言 | 已覆盖（缺口补齐提交 `5a40a9d`） |
+| 2 | 无 token 时不发送 Authorization 头 | http-error-message「无 token 时不发送 Authorization 头」（真实拦截器 adapter）＋ ov-browse-api「未登录时不带 Authorization 头」 | 已覆盖（缺口补齐提交 `5a40a9d`） |
 | 3 | 200 响应解析为 JSON | 合并判定：全部 ov-*-api spec 的「原样返回 ResponseSchema 信封」用例（ov-tenant-api / ov-user-api / ov-credential-api / ov-audit-api / ov-overview-api / ov-browse-api 共 10+ 例）断言 200 信封 data 解包透传 | 已覆盖（合并：现网 1 条 → FA 10+ 条信封断言） |
 | 4 | 204 响应返回 null | 不适用：FA 后端契约下删除端点返回 HTTP 200 + 信封（M13a：remove() 「HTTP 200（原 204）」），FA 无 204 端点；axios 对 204 的原生态行为属上游框架 | 不适用 |
 | 5 | query 对象中 undefined/null/空串不进 URL，其余正确编码 | 合并判定：ov-browse-api buildQuery（null/undefined 键不发）＋ ov-tenant-api「不带 q 时无查询参数」＋ ov-user-api「空参数省略口径」2 例 ＋ ov-audit-api「省略时以 undefined 传递（不随请求序列化）」 | 已覆盖（合并：现网 1 条 → FA 5+ 条分域断言） |
@@ -106,7 +106,7 @@
 
 | # | 现网用例 | FA 对应 | 状态 |
 | --- | --- | --- | --- |
-| 1 | 普通账号包含修改密码入口 | ov-user-menu.spec.ts「普通账号的用户菜单包含修改密码入口」（挂载 FaUserMenu 断言入口渲染，本任务补齐） | 缺口 → 已覆盖（本任务补齐提交） |
+| 1 | 普通账号包含修改密码入口 | ov-user-menu.spec.ts「普通账号的用户菜单包含修改密码入口，点击跳转 /change-password」（挂载 FaUserMenu 断言入口渲染 + 点击导航；断言体核实：ElPopover 内联桩展开菜单项，点击后 router 落 /change-password） | 已覆盖（缺口补齐提交 `5a40a9d`） |
 | 2 | 超管账号不提供修改密码入口（密码仅可经 .env 轮换） | **行为缺口**：FA `FaUserMenu.vue` 的修改密码入口无 `is_env_admin` 门控，超管账号同样可见（`frontend/src/layouts/fa-header-bar/widgets/FaUserMenu.vue:59` 无条件渲染）。属实现缺失，报控制器裁定，本任务不动实现 | 缺口（实现缺失，待控制器裁定） |
 
 ## 9. src/pages/ChangePasswordPage.test.tsx（8 例 → change-password-view + must-change-password-guard）
@@ -129,7 +129,7 @@
 | 1 | admin 登录成功后存储 token 并跳转 /tenants | 合并判定：role-home-perm-matrix「resolveRoleHomePath role=admin → /tenants」＋ ov-page-gate-guard「已登录访问 /login 弹回角色首页（admin → /tenants…）」＋ user-store-ov-me「login() …门禁标记随之生效」（token 写入断言见 §6-t2） | 已覆盖（合并：现网登录跳角色落地 → FA 角色首页解析 + 守卫弹回，同一终态） |
 | 2 | team_admin 登录后跳转 /users | 同上（role=team_admin → /users 两处断言） | 已覆盖（合并） |
 | 3 | 普通用户登录后跳转 /credentials | 同上（role=user → /credentials 两处断言） | 已覆盖（合并） |
-| 4 | 账密错误时展示统一文案、保留用户名且不写入 token | **本任务补齐**：login-view「账密错误时展示后端错误提示、保留用户名且不写入 token」（FA 行为：拦截器全局 toast 后端 msg、HttpError 不触发兜底通知、loginForm 模型持久故用户名保留、login 失败不落 token） | 缺口 → 已覆盖（本任务补齐提交） |
+| 4 | 账密错误时展示统一文案、保留用户名且不写入 token | login-view「账密错误时展示统一错误提示、保留用户名且不写入 token（现网 LoginPage 对应用例）」（断言体核实：真实 userStore.login 在 AuthAPI 即被 HttpError 拒绝——无视图兜底通知/无 [object Object]、用户名在表单重挂后保留、token 未落 store 与 localStorage、不置登录态与门禁；统一提示通道由 http-error-message「FA 系统域错误行为不变（仍弹全局 toast）」钉住） | 已覆盖（缺口补齐提交 `5a40a9d`） |
 | 5 | test_login_must_bind_shows_bind_modal | 跳过：D6 不迁 LDAP，FA 无绑定弹窗 | 跳过（D6） |
 | 6 | test_bind_success_shows_relogin_message_and_stays_on_login | 跳过（D6） | 跳过（D6） |
 | 7 | test_bind_failure_shows_inline_error_no_logout | 跳过（D6） | 跳过（D6） |
@@ -332,9 +332,9 @@
 
 | 类别 | 项 | 处置 |
 | --- | --- | --- |
-| 测试缺口（本任务补齐） | LoginPage 账密错误路径（§10-4） | login-view.spec 新增 1 例 |
-| 测试缺口（本任务补齐） | AppLayout 普通账号修改密码入口（§8-1） | 新增 ov-user-menu.spec.ts 1 例 |
-| 测试缺口（本任务补齐） | client.test Authorization 头两条（§3-1/2） | http-error-message.spec 新增 2 例 |
+| 测试缺口（已补齐） | LoginPage 账密错误路径（§10-4） | login-view.spec +1 例（提交 `5a40a9d`） |
+| 测试缺口（已补齐） | AppLayout 普通账号修改密码入口（§8-1） | 新增 ov-user-menu.spec.ts 1 例（提交 `5a40a9d`） |
+| 测试缺口（已补齐） | client.test Authorization 头两条（§3-1/2） | http-error-message.spec +2 例（提交 `5a40a9d`） |
 | 行为缺口（报控制器裁定） | AppLayout 超管不提供修改密码入口——FaUserMenu 无 is_env_admin 门控（§8-2） | 不动实现，待裁定 |
 | 行为缺口（报控制器裁定） | ChangePasswordPage 超管仅 .env 提示无表单——改密页无 is_env_admin 分支（§9-6） | 不动实现，待裁定 |
 | 口径差异（记录在案） | 改密成功落点：FA 回登录页（DEC M6 会话吊销契约）vs 现网角色落地页（§9-3） | 测试锁定 FA 行为，报告说明 |
@@ -344,3 +344,12 @@
 | 跳过（D6） | LDAP 相关 7 条：client 1（bind 401）、ChangePassword 1（LDAP hint）、LoginPage 3（bind modal）、UserActions 1（LDAP 行隐藏）、UserList 1（ldap_enabled） | 审计表逐条标注 |
 | 跳过（R-2） | LdapConfigPage 5 条（清单外） | 本表 §24 |
 | 不适用 | client token override、204→null（§3-4/6） | 理由见对应行 |
+
+## 26. 终局核对记录（M17.3）
+
+- 审计初稿提交：`3fb7e6b`（2026-12-13）；缺口补齐提交：`5a40a9d`。
+- 四件套（补齐提交上全绿）：
+  - `pnpm install --frozen-lockfile`：Lockfile is up to date（exit 0）
+  - `pnpm run type-check`：vue-tsc --noEmit 无输出（exit 0）
+  - `pnpm test`：**Test Files 48 passed (48) / Tests 487 passed (487)**（M15a 后基线 47 文件 483 用例，本任务 +1 文件 +4 用例）
+  - `pnpm run build`：✓ built in 1m 1s（exit 0）
