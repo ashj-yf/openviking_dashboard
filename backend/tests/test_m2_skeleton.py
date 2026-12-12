@@ -156,6 +156,22 @@ async def test_sqlite_engines_enable_foreign_keys() -> None:
         sync_eng.dispose()
 
 
+async def test_sqlite_url_wins_over_postgres_global_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """工厂按 URL 方言选分支：全局 DATABASE_TYPE=postgres 时传入 SQLite URL 仍得到开启外键 PRAGMA 的 SQLite 引擎。
+
+    回归 M2g：此前工厂按全局 settings.DATABASE_TYPE 选分支，全局 postgres + 显式 SQLite URL 会把
+    连接池参数交给 SQLite 引擎抛 TypeError（仅在 PostgreSQL 模式下暴露）。monkeypatch 用完自动恢复配置。
+    """
+    monkeypatch.setattr(settings, "DATABASE_TYPE", "postgres")
+    async_eng, _ = create_async_engine_and_session("sqlite+aiosqlite:///:memory:")
+    try:
+        assert async_eng.dialect.name == "sqlite"
+        async with async_eng.begin() as conn:
+            assert (await conn.execute(text("PRAGMA foreign_keys"))).scalar_one() == 1
+    finally:
+        await async_eng.dispose()
+
+
 def test_migrated_config_defaults() -> None:
     """配置平移后的默认值：沿用旧版变量名、共享 Redis DB 隔离、无私人域名、无上游演示域名。"""
     fields = Settings.model_fields
