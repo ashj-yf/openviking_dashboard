@@ -68,12 +68,16 @@
           <template #default="{ row }">{{ (row as OVUserListItem).ov_user_id ?? "—" }}</template>
         </ElTableColumn>
         <ElTableColumn :label="$t('ovUser.list.colOvRole')" min-width="110">
-          <template #default="{ row }">{{ formatOvRole((row as OVUserListItem).ov_role) }}</template>
+          <template #default="{ row }">{{
+            formatOvRole((row as OVUserListItem).ov_role)
+          }}</template>
         </ElTableColumn>
         <ElTableColumn :label="$t('ovUser.list.colKey')" width="90">
           <template #default="{ row }">
             <ElTag
-              v-if="(row as OVUserListItem).key_state === 'pending' || !(row as OVUserListItem).has_key"
+              v-if="
+                (row as OVUserListItem).key_state === 'pending' || !(row as OVUserListItem).has_key
+              "
               type="warning"
               size="small"
             >
@@ -88,7 +92,9 @@
           <template #default="{ row }">
             <!-- 未开通行（无团队归属且非 env 超管）：专用 Tag 标识，待 admin 开通（现网口径） -->
             <ElTag
-              v-if="(row as OVUserListItem).tenant_id == null && !(row as OVUserListItem).is_env_admin"
+              v-if="
+                (row as OVUserListItem).tenant_id == null && !(row as OVUserListItem).is_env_admin
+              "
               type="warning"
               size="small"
             >

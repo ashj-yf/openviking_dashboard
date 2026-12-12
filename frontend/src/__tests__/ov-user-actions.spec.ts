@@ -218,7 +218,7 @@ const mounted: VueWrapper[] = [];
 /** 挂载行内操作组件（现网 renderActions 同构：设置会话身份后直接挂载） */
 async function renderActions(
   actor: "admin" | "team_admin",
-  user: OVUserListItem,
+  user: OVUserListItem
 ): Promise<VueWrapper> {
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -402,7 +402,7 @@ describe("OV 用户行内操作（UserActions）", () => {
   it("admin 切换角色发送 PATCH role 并刷新行", async () => {
     const wrapper = await renderActions(
       "admin",
-      makeUser({ id: 3, username: "alice", role: "user", ov_role: "user" }),
+      makeUser({ id: 3, username: "alice", role: "user", ov_role: "user" })
     );
 
     await pickSelectOption("[data-testid='user-role-select']", "团队管理员");
@@ -418,7 +418,7 @@ describe("OV 用户行内操作（UserActions）", () => {
     mocks.setRole.mockRejectedValue(new HttpError("团队最后一个团队管理员不可降级", 409));
     const wrapper = await renderActions(
       "admin",
-      makeUser({ id: 9, username: "soloboss", role: "team_admin", ov_role: "admin" }),
+      makeUser({ id: 9, username: "soloboss", role: "team_admin", ov_role: "admin" })
     );
 
     await pickSelectOption("[data-testid='user-role-select']", "普通用户");
@@ -486,14 +486,14 @@ describe("OV 用户行内操作（UserActions）", () => {
     await vi.waitFor(() => {
       expect(
         [...document.querySelectorAll<HTMLButtonElement>(".el-popconfirm__action button")].find(
-          (b) => b.textContent?.trim() === "停用",
+          (b) => b.textContent?.trim() === "停用"
         ),
-        "气泡中应存在「停用」确认按钮",
+        "气泡中应存在「停用」确认按钮"
       ).toBeTruthy();
     });
-    const confirmButton = [...document.querySelectorAll<HTMLButtonElement>(".el-popconfirm__action button")].find(
-      (b) => b.textContent?.trim() === "停用",
-    )!;
+    const confirmButton = [
+      ...document.querySelectorAll<HTMLButtonElement>(".el-popconfirm__action button"),
+    ].find((b) => b.textContent?.trim() === "停用")!;
     confirmButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await flushPromises();
     expect(mocks.disable).toHaveBeenCalledTimes(1);
@@ -514,7 +514,7 @@ describe("OV 用户行内操作（UserActions）", () => {
     const me = makeAdminMe();
     const wrapper = await renderActions(
       "admin",
-      makeUser({ id: me.id, username: "admin", role: "admin", account_id: null }),
+      makeUser({ id: me.id, username: "admin", role: "admin", account_id: null })
     );
     expect(wrapper.find("[data-testid='user-role-select']").exists()).toBe(false);
     expect(wrapper.find("[data-testid='user-status-switch']").exists()).toBe(false);
@@ -524,7 +524,7 @@ describe("OV 用户行内操作（UserActions）", () => {
   it("团队管理员面对「团队管理员」目标的行：所有操作控件禁用", async () => {
     const wrapper = await renderActions(
       "team_admin",
-      makeUser({ id: 9, username: "soloboss", role: "team_admin", ov_role: "admin" }),
+      makeUser({ id: 9, username: "soloboss", role: "team_admin", ov_role: "admin" })
     );
     const buttons = wrapper.findAll("button").filter((b) => b.text().length > 0);
     expect(buttons.length).toBeGreaterThan(0);
@@ -539,7 +539,7 @@ describe("OV 用户行内操作（UserActions）", () => {
   it("重签密钥强提示旧 key 立即失效，成功后刷新", async () => {
     const wrapper = await renderActions(
       "admin",
-      makeUser({ id: 3, has_key: true, key_state: "current" }),
+      makeUser({ id: 3, has_key: true, key_state: "current" })
     );
 
     await clickButton(wrapper, "user-regenerate-key");
@@ -554,7 +554,13 @@ describe("OV 用户行内操作（UserActions）", () => {
   it("「待签发」行的主按钮是「补发密钥」，走同一个重签接口", async () => {
     const wrapper = await renderActions(
       "admin",
-      makeUser({ id: 41, username: "grace", has_key: false, key_state: "pending", is_active: false }),
+      makeUser({
+        id: 41,
+        username: "grace",
+        has_key: false,
+        key_state: "pending",
+        is_active: false,
+      })
     );
 
     const button = wrapper.find("[data-testid='user-regenerate-key']");
@@ -568,7 +574,10 @@ describe("OV 用户行内操作（UserActions）", () => {
 
   it("销户：二次确认；账户初始管理员被销户时后端返回 409，提示且弹窗保留", async () => {
     mocks.remove.mockRejectedValue(new HttpError("账户初始管理员不可删除", 409));
-    const wrapper = await renderActions("admin", makeUser({ id: 8, username: "boss", ov_user_id: "boss" }));
+    const wrapper = await renderActions(
+      "admin",
+      makeUser({ id: 8, username: "boss", ov_user_id: "boss" })
+    );
 
     await clickButton(wrapper, "user-delete");
     await wrapper.find("[data-testid='delete-acknowledge'] input[type='checkbox']").setValue(true);
@@ -616,7 +625,10 @@ describe("OV 用户行内操作（UserActions）", () => {
   // 首期无 LDAP（见报告对照表）。
 
   it("本地来源行显示重置密码入口", async () => {
-    const wrapper = await renderActions("admin", makeUser({ id: 3, username: "alice", auth_source: "local" }));
+    const wrapper = await renderActions(
+      "admin",
+      makeUser({ id: 3, username: "alice", auth_source: "local" })
+    );
     expect(wrapper.find("[data-testid='user-reset-password']").exists()).toBe(true);
   });
 
@@ -643,7 +655,13 @@ describe("OV 用户行内操作（UserActions）", () => {
   it(".env 超管行虽无团队但不在开通语义内：无「开通账号」按钮", async () => {
     const wrapper = await renderActions(
       "admin",
-      makeUser({ id: 2, username: "rootadmin", is_env_admin: true, tenant_id: null, account_id: null }),
+      makeUser({
+        id: 2,
+        username: "rootadmin",
+        is_env_admin: true,
+        tenant_id: null,
+        account_id: null,
+      })
     );
     expect(wrapper.find("[data-testid='user-provision']").exists()).toBe(false);
   });

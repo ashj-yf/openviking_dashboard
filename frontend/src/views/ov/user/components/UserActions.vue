@@ -65,7 +65,13 @@
         @confirm="handleDisable"
       >
         <template #reference>
-          <ElSwitch :model-value="true" inline-prompt :active-text="$t('ovUser.actions.switchOn')" :inactive-text="$t('ovUser.actions.switchOff')" data-testid="user-status-switch" />
+          <ElSwitch
+            :model-value="true"
+            inline-prompt
+            :active-text="$t('ovUser.actions.switchOn')"
+            :inactive-text="$t('ovUser.actions.switchOff')"
+            data-testid="user-status-switch"
+          />
         </template>
       </ElPopconfirm>
       <!-- 从停用态恢复无破坏性，直接发送 enable（用例契约：启用直接发送 enable） -->

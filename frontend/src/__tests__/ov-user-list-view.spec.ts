@@ -252,7 +252,7 @@ async function mountList(options: {
 async function mountAs(
   role: "admin" | "team_admin",
   route = "/users",
-  prems?: string[],
+  prems?: string[]
 ): Promise<{ wrapper: VueWrapper; router: Router }> {
   return mountList({ role, route, prems });
 }
@@ -316,15 +316,6 @@ function columnIndex(wrapper: VueWrapper, headerText: string): number {
   return index;
 }
 
-/** 点击行内指定文案的按钮 */
-async function clickRowButton(wrapper: VueWrapper, rowText: string, buttonText: string) {
-  const row = findRow(wrapper, rowText);
-  const button = row.findAll("button").find((b) => b.text().includes(buttonText));
-  expect(button, `行内应存在按钮 ${buttonText}`).toBeDefined();
-  await button!.trigger("click");
-  await flushPromises();
-}
-
 /** 点击页面工具栏里指定文案的按钮 */
 async function clickToolbarButton(wrapper: VueWrapper, buttonText: string) {
   const button = wrapper.findAll("button").find((b) => b.text().includes(buttonText));
@@ -353,7 +344,7 @@ async function pickSelectOption(triggerSelector: string, optionText: string): Pr
     (item) => {
       const popper = item.closest<HTMLElement>(".el-popper");
       return !!popper && popper.style.display !== "none";
-    },
+    }
   );
   const target = items.find((item) => item.textContent?.trim() === optionText);
   expect(target, `下拉中应存在选项 ${optionText}（当前打开的下拉内）`).toBeTruthy();
@@ -371,7 +362,7 @@ function lastMessageText(mock: { mock: { calls: unknown[][] } }): string {
 describe("OV 用户列表页（/users）", () => {
   it("渲染用户名、OV 角色、密钥托管状态、账号状态与最近登录", async () => {
     mocks.list.mockResolvedValue(
-      listResponse([makeUser({ last_login_at: "2026-10-28T10:00:00Z" })]),
+      listResponse([makeUser({ last_login_at: "2026-10-28T10:00:00Z" })])
     );
     const { wrapper } = await mountAs("admin");
 
@@ -423,7 +414,7 @@ describe("OV 用户列表页（/users）", () => {
 
   it("待签发用户显示待签发标记且无已托管", async () => {
     mocks.list.mockResolvedValue(
-      listResponse([makeUser({ has_key: false, key_state: "pending", is_active: false })]),
+      listResponse([makeUser({ has_key: false, key_state: "pending", is_active: false })])
     );
     const { wrapper } = await mountAs("admin");
 
@@ -495,8 +486,7 @@ describe("OV 用户列表页（/users）", () => {
     await wrapper.find("input[data-testid='provision-username']").setValue("carol");
 
     expect(
-      (wrapper.find("input[data-testid='provision-ov-user-id']").element as HTMLInputElement)
-        .value,
+      (wrapper.find("input[data-testid='provision-ov-user-id']").element as HTMLInputElement).value
     ).toBe("carol");
   });
 
@@ -512,8 +502,7 @@ describe("OV 用户列表页（/users）", () => {
     await usernameInput.setValue("carolx");
 
     expect(
-      (wrapper.find("input[data-testid='provision-ov-user-id']").element as HTMLInputElement)
-        .value,
+      (wrapper.find("input[data-testid='provision-ov-user-id']").element as HTMLInputElement).value
     ).toBe("carol-dev");
   });
 
@@ -579,8 +568,8 @@ describe("OV 用户列表页（/users）", () => {
           ov_role: null,
           has_key: false,
           key_state: "pending",
-        }),
-      ),
+        })
+      )
     );
     const { wrapper } = await mountAs("admin");
     await clickToolbarButton(wrapper, "开通用户");
@@ -611,7 +600,7 @@ describe("OV 用户列表页（/users）", () => {
 
   it("开通时签发失败（HTTP 502）：提示半成品待补发、关闭弹窗，列表里显示待签发行", async () => {
     mocks.create.mockRejectedValue(
-      new HttpError("OpenViking 用户已创建但密钥签发失败，请稍后重试签发", 502),
+      new HttpError("OpenViking 用户已创建但密钥签发失败，请稍后重试签发", 502)
     );
     const { wrapper } = await mountAs("admin");
     await clickToolbarButton(wrapper, "开通用户");
@@ -629,7 +618,7 @@ describe("OV 用户列表页（/users）", () => {
           key_state: "pending",
           is_active: false,
         }),
-      ]),
+      ])
     );
     await clickProvisionOk(wrapper);
 
@@ -703,7 +692,7 @@ describe("OV 用户列表页（/users）", () => {
           key_state: "pending",
           is_active: true,
         }),
-      ]),
+      ])
     );
     const { wrapper } = await mountAs("admin");
 
@@ -735,7 +724,7 @@ describe("OV 用户列表页（/users）", () => {
           key_state: "pending",
           is_active: true,
         }),
-      ]),
+      ])
     );
     const { wrapper } = await mountAs("admin");
 
@@ -755,15 +744,13 @@ describe("OV 用户列表页（/users）", () => {
           account_id: null,
           is_active: true,
         }),
-      ]),
+      ])
     );
     const { wrapper } = await mountAs("admin");
 
     const row = findRow(wrapper, "rootadmin");
     expect(row.text()).toContain("启用");
     expect(row.text()).not.toContain("未开通");
-    expect(
-      row.findAll("button").find((b) => b.text().includes("开通账号")),
-    ).toBeUndefined();
+    expect(row.findAll("button").find((b) => b.text().includes("开通账号"))).toBeUndefined();
   });
 });

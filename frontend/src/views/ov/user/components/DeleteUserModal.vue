@@ -11,12 +11,7 @@
     @closed="handleClosed"
   >
     <div class="ov-user-delete-body">
-      <ElAlert
-        type="error"
-        show-icon
-        :closable="false"
-        :title="$t('ovUser.del.warning')"
-      />
+      <ElAlert type="error" show-icon :closable="false" :title="$t('ovUser.del.warning')" />
       <ElCheckbox v-model="acknowledged" data-testid="delete-acknowledge">
         {{ $t("ovUser.del.acknowledge") }}
       </ElCheckbox>

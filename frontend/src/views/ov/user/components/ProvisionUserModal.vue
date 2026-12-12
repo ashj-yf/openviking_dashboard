@@ -91,11 +91,7 @@
       </ElFormItem>
       <ElCollapse>
         <ElCollapseItem :title="$t('ovUser.create.advancedLabel')" name="advanced">
-          <ElFormItem
-            v-if="!noTenant"
-            prop="seed"
-            :error="serverErrors.seed"
-          >
+          <ElFormItem v-if="!noTenant" prop="seed" :error="serverErrors.seed">
             <template #label>{{ $t("ovUser.create.seedLabel") }}</template>
             <ElInput
               v-model="formState.seed"
@@ -204,9 +200,7 @@ const ownTeamName = computed(() => {
 });
 
 const rules = computed<FormRules<ProvisionUserFormState>>(() => ({
-  username: [
-    { required: true, message: t("ovUser.create.usernameRequired"), trigger: "blur" },
-  ],
+  username: [{ required: true, message: t("ovUser.create.usernameRequired"), trigger: "blur" }],
   password: [
     { required: true, message: t("ovUser.create.passwordRequired"), trigger: "blur" },
     { min: 8, max: 128, message: t("ovUser.create.passwordLength"), trigger: "blur" },
@@ -288,7 +282,11 @@ function buildPayload(): OVUserCreatePayload {
     }
     // 未选团队即未开通创建：角色强制普通用户（后端同规则 400 兜底）
     body.role =
-      formState.tenant_id == null ? "user" : formState.role === "team_admin" ? "team_admin" : "user";
+      formState.tenant_id == null
+        ? "user"
+        : formState.role === "team_admin"
+          ? "team_admin"
+          : "user";
   }
   return body;
 }

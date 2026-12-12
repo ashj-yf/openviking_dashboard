@@ -95,7 +95,12 @@ import {
 } from "element-plus";
 import type { FormInstance, FormRules } from "element-plus";
 import OVTenantAPI, { type OVTenantListItem } from "@/api/ov/tenant";
-import { OVUserAPI, type OVUserListItem, type OVUserProvisionPayload, type OVUserRoleValue } from "@/api/ov/user";
+import {
+  OVUserAPI,
+  type OVUserListItem,
+  type OVUserProvisionPayload,
+  type OVUserRoleValue,
+} from "@/api/ov/user";
 import { extractUserApiError } from "../api-error";
 
 defineOptions({ name: "ProvisionJitModal" });
@@ -134,9 +139,7 @@ const tenants = ref<OVTenantListItem[]>([]);
 const tenantsLoading = ref(false);
 
 const rules = computed<FormRules<ProvisionJitFormState>>(() => ({
-  tenant_id: [
-    { required: true, message: t("ovUser.provision.teamRequired"), trigger: "change" },
-  ],
+  tenant_id: [{ required: true, message: t("ovUser.provision.teamRequired"), trigger: "change" }],
   ov_user_id: [
     { pattern: ID_PATTERN, message: t("ovUser.provision.idPatternMessage"), trigger: "blur" },
   ],
@@ -196,7 +199,9 @@ async function handleOk(): Promise<void> {
   try {
     const updated = (await OVUserAPI.provision(props.user.id, payload)).data.data;
     ElMessage.success({
-      message: t("ovUser.provision.success", { username: updated?.username ?? props.user.username }),
+      message: t("ovUser.provision.success", {
+        username: updated?.username ?? props.user.username,
+      }),
       duration: 6000,
     });
     emit("update:modelValue", false);
