@@ -9,45 +9,25 @@
  *
  * 说明：
  * - 路径不带 `VITE_APP_BASE_API` 前缀，由 `request` 的 baseURL 统一补齐；
- * - 类型暂为手写（对齐现网 `api.generated.ts` 的 `AuditLogOut` / `AuditLogPageOut`），M15 生成类型落地后替换；
+ * - 类型层为契约生成类型别名（M15b：`@/api/generated/api.generated` 的 `AuditLogOut` /
+ *   `AuditLogPageOut` / `OvAuditLogsGetParams`，与后端快照逐名对账），调用函数签名与行为零变化；
+ *   `page` / `page_size` 契约标注后端默认（可省略），省略键以 `undefined` 传递由 `qs` 序列化层丢弃；
  * - 查询参数 `action`（前缀匹配）/ `actor`（子串匹配）/ `start`、`end`（ISO 8601 UTC）/
- *   `page` / `page_size`；省略的可选参数以 `undefined` 传递，由 `qs` 序列化层丢弃。
+ *   `page` / `page_size`。
  */
+import type { AuditLogOut, AuditLogPageOut, OvAuditLogsGetParams } from "@/api/generated/api.generated";
 import { request } from "@utils";
 
 const API_PATH = "/ov_audit";
 
-/** `GET /ov_audit/logs` 行结构（`AuditLogOut`） */
-export interface OVAuditLog {
-  id: number;
-  actor_user_id?: number | null;
-  actor_name: string;
-  action: string;
-  target_type?: string | null;
-  target_id?: string | null;
-  detail?: Record<string, unknown> | null;
-  ip?: string | null;
-  /** 带时区偏移的 ISO 8601 串（后端列为 `DateTime(timezone=True)`） */
-  created_at: string;
-}
+/** `GET /ov_audit/logs` 行结构（契约 `AuditLogOut`，M15b 生成类型别名） */
+export type OVAuditLog = AuditLogOut;
 
-/** `GET /ov_audit/logs` 响应 `data`（`AuditLogPageOut`） */
-export interface OVAuditLogPage {
-  items: OVAuditLog[];
-  total: number;
-  page: number;
-  page_size: number;
-}
+/** `GET /ov_audit/logs` 响应 `data`（契约 `AuditLogPageOut`，M15b 生成类型别名） */
+export type OVAuditLogPage = AuditLogPageOut;
 
-/** `GET /ov_audit/logs` 查询参数；`action` / `actor` / `start` / `end` 省略时不随请求发送 */
-export interface OVAuditLogsQuery {
-  action?: string;
-  actor?: string;
-  start?: string;
-  end?: string;
-  page: number;
-  page_size: number;
-}
+/** `GET /ov_audit/logs` 查询参数（契约 query 参数，M15b 生成类型别名）；省略键不随请求发送 */
+export type OVAuditLogsQuery = OvAuditLogsGetParams;
 
 export const OVAuditAPI = {
   /** 本平台（admin）/ 本团队（team_admin）审计列表：action 前缀匹配、actor 子串匹配、时间区间与受控分页 */
