@@ -31,6 +31,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
 
     await InitializeData().init_db()
     logger.info(f"✅ {settings.DATABASE_TYPE} 连接初始化完成")
+
+    # .env 超管同步紧随数据库初始化：种子账号落库后，按配置创建或刷新超管并（生产环境）停用种子账号
+    from app.scripts.ov_bootstrap import sync_env_admin
+
+    await sync_env_admin()
     await redis_connect(app, status=True)
     logger.info("✅ Redis 连接初始化完成")
     await ParamsService.init_cache(redis=app.state.redis)

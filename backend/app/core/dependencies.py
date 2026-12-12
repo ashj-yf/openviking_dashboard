@@ -14,7 +14,9 @@ from app.core.base_schema import AuthSchema, CoreUserSchema
 from app.core.database import async_db_session
 from app.core.exceptions import CustomException
 from app.core.logger import logger
+from app.core.ov_identity import is_env_admin, load_ov_identity
 from app.core.redis_crud import RedisCURD
+from app.core.request_path import get_endpoint_path
 from app.core.security import OAuth2Schema, decode_access_token
 
 
@@ -40,13 +42,52 @@ async def redis_getter(request: Request) -> Redis:
     return request.app.state.redis
 
 
+# 身份加载经模块级名字调用：测试据此替换成可控的桩（ov_user_profile 表要到 OV 用户插件才有）
+_load_ov_identity = load_ov_identity
+
+#: 改密门禁放行的接口路径（不带 /api/v1 前缀）：用户靠它们查看自身信息、完成改密、登出
+_MUST_CHANGE_PASSWORD_WHITELIST: frozenset[str] = frozenset(
+    {"/ov_user/me", "/ov_user/change-password", "/system/auth/logout", "/system/user/current/info"}
+)
+_MUST_CHANGE_PASSWORD_MSG = "必须先修改初始密码"
+
+
+def is_must_change_password_whitelisted(endpoint_path: str) -> bool:
+    """接口路径是否在改密门禁的白名单内（精确匹配）。
+
+    入参是 :func:`app.core.request_path.get_endpoint_path` 的结果，即不带 ``/api/v1`` 前缀的实际路径，
+    所以带与不带前缀的两种请求形式结果相同。白名单条目因此必须是静态路径（不含路径参数）。
+    """
+    return endpoint_path in _MUST_CHANGE_PASSWORD_WHITELIST
+
+
 async def get_current_user(
+    request: Request,
     db: AsyncSession = Depends(db_getter),
     redis: Redis = Depends(redis_getter),
     token: str = Depends(OAuth2Schema),
 ) -> AuthSchema:
-    """获取当前用户"""
-    return await _authenticate(token, db, redis)
+    """获取当前用户
+
+    在 FA 原有认证之上补充 OV 身份与 ``.env`` 超管标记，然后执行改密门禁：须先修改初始密码的用户
+    只能访问白名单内的接口。函数名与依赖方式保持不变（业务模块的控制器直接依赖它）。
+    门禁只作用于 HTTP 路由；WebSocket 握手走 ``websocket_authenticate``，不经过这里。
+    """
+    auth = await _authenticate(token, db, redis)
+
+    identity = await _load_ov_identity(db, auth.user.id)
+    if identity is not None:
+        auth.ov_tenant_id = identity.tenant_id
+        auth.ov_role = identity.ov_role
+        auth.ov_user_id = identity.ov_user_id
+        auth.has_ov_profile = True
+        auth.must_change_password = identity.must_change_password
+    auth.is_env_admin = is_env_admin(auth.user.username)
+
+    # 门禁是认证通过后的拒绝：按 DEC-051 的口径返回 403，不用 401（401 会被前端当成会话失效）
+    if auth.must_change_password and not is_must_change_password_whitelisted(get_endpoint_path(request)):
+        raise CustomException(msg=_MUST_CHANGE_PASSWORD_MSG, code=RET.FORBIDDEN.code)
+    return auth
 
 
 WS_TOKEN_SUBPROTOCOL = "access_token"
