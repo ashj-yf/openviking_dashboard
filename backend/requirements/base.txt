@@ -1,0 +1,29 @@
+# ============================================================================
+# 核心依赖（与数据库驱动无关；与 pyproject.toml 的 dependencies 保持同步，由 uv.lock 锁定具体版本）
+# 用法：pip install -r requirements/base.txt -r requirements/db/postgres.txt（或 db/sqlite.txt）
+# ============================================================================
+aiofiles==24.1.0                         # 文件操作
+alembic==1.18.4                          # 数据库迁移
+bcrypt>=4.2.0                            # 兼容现网 $2b$ 口令哈希校验
+bleach==6.4.0                            # 过滤 HTML 标签
+click==8.1.7                             # 命令行参数解析
+cryptography==50.0.0                     # Fernet 对称加密
+fastapi==0.138.2                         # fastapi 框架
+greenlet==3.5.2                          # 协程核心依赖（SQLAlchemy 异步）
+httpx==0.28.1                            # HTTP 客户端
+loguru==0.7.3                            # 日志
+openpyxl==3.1.5                          # Excel 文件处理
+psutil==7.2.2                            # 系统信息
+py-ip2region==3.0.4                      # IP 归属地离线查询（内置 xdb，无外网请求）
+pydantic-settings>=2.6.1,<3              # 配置设置
+pyjwt==2.13.0                            # OAuth2
+python-multipart==0.0.32                 # request.form() 对表单进行「解析」时安装
+redis==7.1.0                             # redis 异步操作数据库
+rich==15.0.0                             # 终端打印美化
+sqlalchemy==2.0.51                       # 数据库ORM
+tinycss2==1.5.1                          # bleach CSS 清洗依赖
+typer==0.26.7                            # 命令行工具
+ua-parser==1.0.2                         # 解析 User-Agent 获取 OS/浏览器
+uvicorn==0.49.0                          # uvicorn web 框架
+websockets>=16.0,<17.0                   # websocket 通信
+pydantic[email]>=2.12.5
