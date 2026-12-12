@@ -1,49 +1,29 @@
 """OVDataAPI 增补封装（B1）：fs_attrs / get_skill / content_* / session_* / glob。
 
-契约源：tests/ov_openviking/fixtures/openapi-v0.5.4.json。
+契约源：tests/ov_openviking/fixtures/openapi-v0.5.4.json（经本包相对路径解析，
+不依赖 backend/tests/fixtures）。
 - fs/attrs GET query 必填 ``uri``；
 - skills/{name} GET 可选 ``include_content/include_files/include_source/level``；
 - content/read GET ``uri`` + ``offset/limit/raw``；content/download GET ``uri``；
 - sessions/{id}[/context|/tool-results] GET；
 - search/glob POST body 必填 ``pattern``（uri 契约默认 ``viking://``）。
+
+共享夹具见同目录 ``conftest.py``；异步用例显式标注 ``@pytest.mark.asyncio``。
 """
 
 import json
-from collections.abc import AsyncIterator
 from pathlib import Path
 
 import httpx
 import pytest
 
-from app.plugin.module_ov_openviking.client import (
-    OVClient,
-    reset_test_transport,
-    set_test_transport,
-)
+from app.plugin.module_ov_openviking.client import OVClient
 from app.plugin.module_ov_openviking.data import OVDataAPI
 
 _OPENAPI_FIXTURE = Path(__file__).parent / "fixtures" / "openapi-v0.5.4.json"
 
 
-@pytest.fixture
-def mock_transport():
-    holder: dict = {}
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        holder["request"] = request
-        return holder["handler"](request)
-
-    set_test_transport(httpx.MockTransport(_handler))
-    yield holder
-    reset_test_transport()
-
-
-@pytest.fixture
-async def api() -> AsyncIterator[OVDataAPI]:
-    async with OVClient("k") as client:
-        yield OVDataAPI(client)
-
-
+@pytest.mark.asyncio
 async def test_fs_attrs_sends_uri_query(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -55,6 +35,7 @@ async def test_fs_attrs_sends_uri_query(mock_transport, api):
     assert req.url.params["uri"] == "viking://user/u1"
 
 
+@pytest.mark.asyncio
 async def test_get_skill_only_non_none_params(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -69,6 +50,7 @@ async def test_get_skill_only_non_none_params(mock_transport, api):
     assert "include_source" not in req.url.params
 
 
+@pytest.mark.asyncio
 async def test_get_skill_no_params(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -81,6 +63,7 @@ async def test_get_skill_no_params(mock_transport, api):
     )
 
 
+@pytest.mark.asyncio
 async def test_content_read_params(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -94,6 +77,7 @@ async def test_content_read_params(mock_transport, api):
     assert req.url.params["raw"] == "true"
 
 
+@pytest.mark.asyncio
 async def test_content_read_defaults_no_optional_params(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -102,6 +86,7 @@ async def test_content_read_defaults_no_optional_params(mock_transport, api):
     assert set(mock_transport["request"].url.params.keys()) == {"uri"}
 
 
+@pytest.mark.asyncio
 async def test_content_download_returns_raw_response(mock_transport, api):
     """download 返回 httpx.Response 原始对象（不剥壳、不 json 解析），供流式透传。"""
     payload = b"\x89PNG-fake"
@@ -119,6 +104,7 @@ async def test_content_download_returns_raw_response(mock_transport, api):
     assert req.url.params["uri"] == "viking://u/pic.png"
 
 
+@pytest.mark.asyncio
 async def test_content_download_default_headers_and_timeout_reused(mock_transport):
     """download 与 request 共用默认头（Bearer + account/user）与超时配置。"""
     mock_transport["handler"] = lambda req: httpx.Response(200, content=b"x")
@@ -131,6 +117,7 @@ async def test_content_download_default_headers_and_timeout_reused(mock_transpor
     assert resp.request.headers["x-openviking-user"] == "ov-u"
 
 
+@pytest.mark.asyncio
 async def test_session_detail_context_tool_results_paths(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -144,6 +131,7 @@ async def test_session_detail_context_tool_results_paths(mock_transport, api):
     assert mock_transport["request"].url.path == "/api/v1/sessions/s1/tool-results"
 
 
+@pytest.mark.asyncio
 async def test_glob_body_uses_pattern_and_uri(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -158,6 +146,7 @@ async def test_glob_body_uses_pattern_and_uri(mock_transport, api):
     assert body["node_limit"] == 32
 
 
+@pytest.mark.asyncio
 async def test_glob_kwargs_passthrough(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 

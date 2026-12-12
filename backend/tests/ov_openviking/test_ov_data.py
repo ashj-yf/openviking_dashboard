@@ -4,59 +4,20 @@
 - fs/tree|ls|stat GET query 必填 ``uri``；fs/tree 另有 int 型 ``level_limit``；
 - search/grep POST body 必填 ``uri``+``pattern``；search/find POST body 为 ``query``；
 - 裸 ``/`` 路径真机 400 INVALID_URI，所有 uri 必须为 ``viking://`` 形式。
+
+共享夹具见同目录 ``conftest.py``；异步用例显式标注 ``@pytest.mark.asyncio``。
 """
 
 import json
-from collections.abc import AsyncIterator
 
 import httpx
 import pytest
 
-from app.plugin.module_ov_openviking.client import (
-    OpenVikingError,
-    OVClient,
-    reset_test_transport,
-    set_test_transport,
-)
+from app.plugin.module_ov_openviking.client import OpenVikingError, OVClient
 from app.plugin.module_ov_openviking.data import OVDataAPI
 
 
-class _LazyChunkStream(httpx.AsyncByteStream):
-    """记录分块拉取进度的测试流。"""
-
-    def __init__(self, chunks: list[bytes]) -> None:
-        self._chunks = chunks
-        self.yielded = 0
-        self.closed = False
-
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        for chunk in self._chunks:
-            self.yielded += 1
-            yield chunk
-
-    async def aclose(self) -> None:
-        self.closed = True
-
-
-@pytest.fixture
-def mock_transport():
-    handler_holder: dict = {}
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        handler_holder["request"] = request
-        return handler_holder["handler"](request)
-
-    set_test_transport(httpx.MockTransport(_handler))
-    yield handler_holder
-    reset_test_transport()
-
-
-@pytest.fixture
-async def api() -> AsyncIterator[OVDataAPI]:
-    async with OVClient("k") as client:
-        yield OVDataAPI(client)
-
-
+@pytest.mark.asyncio
 async def test_fs_tree_sends_uri_and_level_limit_query(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={"ok": True})
 
@@ -72,6 +33,7 @@ async def test_fs_tree_sends_uri_and_level_limit_query(mock_transport, api):
     assert result == {"ok": True}
 
 
+@pytest.mark.asyncio
 async def test_fs_tree_default_level_limit_keeps_old_depth_semantics(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -80,6 +42,7 @@ async def test_fs_tree_default_level_limit_keeps_old_depth_semantics(mock_transp
     assert mock_transport["request"].url.params["level_limit"] == "2"
 
 
+@pytest.mark.asyncio
 async def test_fs_ls_sends_uri_query(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -92,6 +55,7 @@ async def test_fs_ls_sends_uri_query(mock_transport, api):
     assert "path" not in request.url.params
 
 
+@pytest.mark.asyncio
 async def test_fs_stat_sends_uri_query(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -104,6 +68,7 @@ async def test_fs_stat_sends_uri_query(mock_transport, api):
     assert "path" not in request.url.params
 
 
+@pytest.mark.asyncio
 async def test_grep_body_uses_uri_and_pattern(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -118,6 +83,7 @@ async def test_grep_body_uses_uri_and_pattern(mock_transport, api):
     assert "path" not in body
 
 
+@pytest.mark.asyncio
 async def test_grep_kwargs_passthrough(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -126,6 +92,7 @@ async def test_grep_kwargs_passthrough(mock_transport, api):
     assert json.loads(mock_transport["request"].content)["case_insensitive"] is True
 
 
+@pytest.mark.asyncio
 async def test_find_body_still_uses_query(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={})
 
@@ -137,8 +104,9 @@ async def test_find_body_still_uses_query(mock_transport, api):
     assert json.loads(request.content)["query"] == "q"
 
 
-async def test_stream_download_streams_lazily_with_identity_headers(mock_transport):
-    lazy_stream = _LazyChunkStream([b"\x89PNG", b"-part1", b"-part2"])
+@pytest.mark.asyncio
+async def test_stream_download_streams_lazily_with_identity_headers(mock_transport, make_stream):
+    lazy_stream = make_stream([b"\x89PNG", b"-part1", b"-part2"])
     mock_transport["handler"] = lambda req: httpx.Response(
         200,
         stream=lazy_stream,
@@ -164,6 +132,7 @@ async def test_stream_download_streams_lazily_with_identity_headers(mock_transpo
     assert req.headers["x-openviking-user"] == "ov-u"
 
 
+@pytest.mark.asyncio
 async def test_stream_download_propagates_http_error(mock_transport, api):
     mock_transport["handler"] = lambda req: httpx.Response(404, text="missing file")
 

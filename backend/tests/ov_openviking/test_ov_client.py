@@ -1,10 +1,13 @@
-"""OVClient 契约、连接池复用、真流式、日志脱敏与配置解耦回归测试。"""
+"""OVClient 契约、连接池复用、真流式、日志脱敏与配置解耦回归测试。
+
+自包含约束：异步用例一律显式标注 ``@pytest.mark.asyncio``（不依赖 ``asyncio_mode``）；
+共享夹具（配置钉死、transport 注入、连接池回收）见同目录 ``conftest.py``。
+"""
 
 import asyncio
 import logging
 import sys
 import types
-from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -22,54 +25,12 @@ from app.plugin.module_ov_openviking import (
     set_test_transport,
     tenant_admin_client,
 )
-from app.plugin.module_ov_openviking.client import _get_ov_config
-
-
-class _TrackingAsyncStream(httpx.AsyncByteStream):
-    """记录分块拉取次数与关闭状态的测试字节流，用于断言零整包预缓冲。"""
-
-    def __init__(
-        self,
-        chunks: list[bytes],
-        *,
-        fail_after: int | None = None,
-        error: Exception | None = None,
-    ) -> None:
-        self._chunks = chunks
-        self._fail_after = fail_after
-        self._error = error
-        self.yielded = 0
-        self.closed = False
-
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        for idx, chunk in enumerate(self._chunks):
-            if self._fail_after is not None and idx >= self._fail_after:
-                assert self._error is not None
-                raise self._error
-            self.yielded += 1
-            yield chunk
-
-    async def aclose(self) -> None:
-        self.closed = True
-
-
-@pytest.fixture
-async def mock_transport():
-    handler_holder: dict = {}
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        handler_holder["request"] = request
-        return handler_holder["handler"](request)
-
-    set_test_transport(httpx.MockTransport(_handler))
-    yield handler_holder
-    await aclose_shared_clients()
-    reset_test_transport()
-
+from app.plugin.module_ov_openviking import client as ov_client
 
 # ---------- 现网契约保留回归 ----------
 
 
+@pytest.mark.asyncio
 async def test_request_uses_mock_transport_and_logs_without_secret(mock_transport, caplog):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={"ok": True})
     caplog.set_level(logging.INFO, logger="app.openviking")
@@ -84,6 +45,7 @@ async def test_request_uses_mock_transport_and_logs_without_secret(mock_transpor
     assert "Authorization" not in caplog.text
 
 
+@pytest.mark.asyncio
 async def test_error_response_raises_with_message_field(mock_transport):
     mock_transport["handler"] = lambda req: httpx.Response(500, text="boom")
     async with OVClient("k") as client:
@@ -94,12 +56,14 @@ async def test_error_response_raises_with_message_field(mock_transport):
     assert exc.value.path == "/x"
 
 
+@pytest.mark.asyncio
 async def test_empty_body_returns_none(mock_transport):
     mock_transport["handler"] = lambda req: httpx.Response(204)
     async with OVClient("k") as client:
         assert await client.request("DELETE", "/x") is None
 
 
+@pytest.mark.asyncio
 async def test_connect_error_wrapped_as_503(mock_transport):
     """httpx 连接级异常（HTTPError 子类）统一包装为 OpenVikingError(503)。"""
 
@@ -113,10 +77,12 @@ async def test_connect_error_wrapped_as_503(mock_transport):
     assert exc.value.status_code == 503
     assert exc.value.message == "OpenViking 连接失败: ConnectError"
     assert exc.value.path == "/x"
+    # 消息不含 URL 参数与密钥
     assert "secret-key-value" not in exc.value.message
     assert "http" not in exc.value.message
 
 
+@pytest.mark.asyncio
 async def test_envelope_success_returns_inner_result(mock_transport):
     mock_transport["handler"] = lambda req: httpx.Response(
         200,
@@ -129,6 +95,7 @@ async def test_envelope_success_returns_inner_result(mock_transport):
     assert result == {"user_id": "u1"}
 
 
+@pytest.mark.asyncio
 async def test_flat_payload_without_result_passes_through(mock_transport):
     async with OVClient("k") as client:
         for payload in ({"status": "ok"}, {"ok": True}):
@@ -139,6 +106,7 @@ async def test_flat_payload_without_result_passes_through(mock_transport):
             assert result == payload
 
 
+@pytest.mark.asyncio
 async def test_result_without_status_passes_through(mock_transport):
     # AND 判定第三腿：有 result 无 status 的形态不剥壳，原样返回
     mock_transport["handler"] = lambda req: httpx.Response(200, json={"result": {"a": 1}})
@@ -149,6 +117,7 @@ async def test_result_without_status_passes_through(mock_transport):
     assert result == {"result": {"a": 1}}
 
 
+@pytest.mark.asyncio
 async def test_error_envelope_still_raises(mock_transport):
     mock_transport["handler"] = lambda req: httpx.Response(
         400, json={"status": "error", "error": {"code": "INVALID_ARGUMENT"}}
@@ -164,6 +133,7 @@ async def test_error_envelope_still_raises(mock_transport):
 # ---------- 连接池复用与生命周期 ----------
 
 
+@pytest.mark.asyncio
 async def test_client_reuses_single_async_client_across_requests(mock_transport):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={"ok": True})
 
@@ -195,6 +165,7 @@ async def test_client_reuses_single_async_client_across_requests(mock_transport)
         assert client._client is first_internal
 
 
+@pytest.mark.asyncio
 async def test_client_aclose_and_async_with_close_internal_client(mock_transport):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={"ok": True})
 
@@ -221,6 +192,7 @@ async def test_client_aclose_and_async_with_close_internal_client(mock_transport
     assert ctx_client._client is None
 
 
+@pytest.mark.asyncio
 async def test_client_rebuilds_when_test_transport_changes():
     t1 = httpx.MockTransport(lambda req: httpx.Response(200, json={"from": "t1"}))
     t2 = httpx.MockTransport(lambda req: httpx.Response(200, json={"from": "t2"}))
@@ -250,6 +222,7 @@ async def test_client_rebuilds_when_test_transport_changes():
         reset_test_transport()
 
 
+@pytest.mark.asyncio
 async def test_client_rebuilds_when_internal_client_is_closed(mock_transport):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={"ok": True})
 
@@ -269,8 +242,9 @@ async def test_client_rebuilds_when_internal_client_is_closed(mock_transport):
 # ---------- 真流式 stream() ----------
 
 
-async def test_stream_yields_chunks_lazily_without_prebuffering(mock_transport):
-    stream_body = _TrackingAsyncStream([b"chunk-1-", b"chunk-2-", b"chunk-3"])
+@pytest.mark.asyncio
+async def test_stream_yields_chunks_lazily_without_prebuffering(mock_transport, make_stream):
+    stream_body = make_stream([b"chunk-1-", b"chunk-2-", b"chunk-3"])
     mock_transport["handler"] = lambda req: httpx.Response(
         200,
         stream=stream_body,
@@ -298,8 +272,9 @@ async def test_stream_yields_chunks_lazily_without_prebuffering(mock_transport):
     assert stream_body.closed is True
 
 
-async def test_stream_http_404_raises_and_closes_stream(mock_transport):
-    err_stream = _TrackingAsyncStream([b"file not found"])
+@pytest.mark.asyncio
+async def test_stream_http_404_raises_and_closes_stream(mock_transport, make_stream):
+    err_stream = make_stream([b"file not found"])
     mock_transport["handler"] = lambda req: httpx.Response(404, stream=err_stream)
 
     async with OVClient("k") as client:
@@ -313,11 +288,12 @@ async def test_stream_http_404_raises_and_closes_stream(mock_transport):
     assert err_stream.closed is True
 
 
+@pytest.mark.asyncio
 async def test_stream_http_500_truncates_preview_without_draining_entire_stream(
-    mock_transport,
+    mock_transport, make_stream
 ):
     # 20 个 100B 分片共 2000B，错误摘要应只流式读到 500B 即停止
-    err_stream = _TrackingAsyncStream([b"E" * 100 for _ in range(20)])
+    err_stream = make_stream([b"E" * 100 for _ in range(20)])
     mock_transport["handler"] = lambda req: httpx.Response(500, stream=err_stream)
 
     async with OVClient("k") as client:
@@ -332,6 +308,7 @@ async def test_stream_http_500_truncates_preview_without_draining_entire_stream(
     assert err_stream.closed is True
 
 
+@pytest.mark.asyncio
 async def test_stream_connect_error_wrapped_as_503(mock_transport):
     def _boom(_req: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
@@ -349,8 +326,9 @@ async def test_stream_connect_error_wrapped_as_503(mock_transport):
     assert "top-secret-key" not in exc.value.message
 
 
-async def test_stream_midstream_transport_error_wrapped_as_503(mock_transport):
-    flaky_stream = _TrackingAsyncStream(
+@pytest.mark.asyncio
+async def test_stream_midstream_transport_error_wrapped_as_503(mock_transport, make_stream):
+    flaky_stream = make_stream(
         [b"ok-", b"boom"],
         fail_after=1,
         error=httpx.ReadTimeout("timed out mid-stream"),
@@ -373,8 +351,9 @@ async def test_stream_midstream_transport_error_wrapped_as_503(mock_transport):
 # ---------- 日志脱敏红线 ----------
 
 
+@pytest.mark.asyncio
 async def test_logs_never_leak_secrets_headers_body_or_query_params(
-    mock_transport, caplog
+    mock_transport, make_stream, caplog
 ):
     caplog.set_level(logging.INFO, logger="app.openviking")
     client = OVClient(
@@ -393,7 +372,7 @@ async def test_logs_never_leak_secrets_headers_body_or_query_params(
         )
 
         mock_transport["handler"] = lambda req: httpx.Response(
-            200, stream=_TrackingAsyncStream([b"stream-body-secret"])
+            200, stream=make_stream([b"stream-body-secret"])
         )
         async with client.stream(
             "GET",
@@ -442,42 +421,40 @@ async def test_logs_never_leak_secrets_headers_body_or_query_params(
         assert secret not in text, f"日志泄露敏感片段: {secret}"
 
 
-# ---------- 配置解耦与工厂/API 冒烟 ----------
+# ---------- 配置解耦（仅经 _get_ov_config 缝）与工厂/API 冒烟 ----------
 
 
-def test_config_prefers_fa_settings_when_present(monkeypatch):
-    fake_setting_mod = types.ModuleType("app.config.setting")
-    fake_setting_mod.settings = types.SimpleNamespace(  # type: ignore[attr-defined]
-        OPENVIKING_BASE_URL="http://ov-fa.internal:1933/",
-        OPENVIKING_ROOT_API_KEY="fa-root-key-001",
-        OPENVIKING_TIMEOUT_SECONDS=15.0,
-    )
-    fake_config_pkg = types.ModuleType("app.config")
-    fake_config_pkg.setting = fake_setting_mod  # type: ignore[attr-defined]
+def test_client_defaults_come_from_config_seam():
+    client = OVClient("k")
 
-    monkeypatch.setitem(sys.modules, "app.config", fake_config_pkg)
-    monkeypatch.setitem(sys.modules, "app.config.setting", fake_setting_mod)
+    assert client.base_url == "http://ov-unit.test:1933"
+    assert client.timeout == 12.5
 
-    assert _get_ov_config() == ("http://ov-fa.internal:1933/", "fa-root-key-001", 15.0)
 
+def test_client_explicit_base_url_and_timeout_skip_config_seam(monkeypatch):
+    def _unexpected() -> tuple[str, str, float]:
+        raise AssertionError("显式传入 base_url 与 timeout 时不应读取配置")
+
+    monkeypatch.setattr(ov_client, "_get_ov_config", _unexpected)
+
+    client = OVClient("k", base_url="http://explicit.test:1933/", timeout=3.0)
+
+    assert client.base_url == "http://explicit.test:1933"
+    assert client.timeout == 3.0
+
+
+def test_root_client_uses_config_seam():
     client = root_client()
-    assert client.base_url == "http://ov-fa.internal:1933"
-    assert client.api_key == "fa-root-key-001"
-    assert client.timeout == 15.0
+
+    assert client.api_key == "unit-test-root-key"
+    assert client.base_url == "http://ov-unit.test:1933"
+    assert client.timeout == 12.5
 
 
 def test_root_client_raises_500_when_root_api_key_missing(monkeypatch):
-    fake_setting_mod = types.ModuleType("app.config.setting")
-    fake_setting_mod.settings = types.SimpleNamespace(  # type: ignore[attr-defined]
-        OPENVIKING_BASE_URL="http://localhost:1933",
-        OPENVIKING_ROOT_API_KEY="",
-        OPENVIKING_TIMEOUT_SECONDS=15.0,
+    monkeypatch.setattr(
+        ov_client, "_get_ov_config", lambda: ("http://ov-unit.test:1933", "   ", 12.5)
     )
-    fake_config_pkg = types.ModuleType("app.config")
-    fake_config_pkg.setting = fake_setting_mod  # type: ignore[attr-defined]
-
-    monkeypatch.setitem(sys.modules, "app.config", fake_config_pkg)
-    monkeypatch.setitem(sys.modules, "app.config.setting", fake_setting_mod)
 
     with pytest.raises(OpenVikingError) as exc:
         root_client()
@@ -486,6 +463,27 @@ def test_root_client_raises_500_when_root_api_key_missing(monkeypatch):
     assert exc.value.message == "未配置 OPENVIKING_ROOT_API_KEY"
 
 
+def test_get_ov_config_prefers_fa_settings(real_ov_config, monkeypatch):
+    """以 stub 模块替换 ``app.config.setting``（不触碰真实 settings 属性、不依赖 legacy 配置）。"""
+    stub = types.ModuleType("app.config.setting")
+    stub.settings = types.SimpleNamespace(
+        OPENVIKING_BASE_URL="http://ov-fa.test:1933",
+        OPENVIKING_ROOT_API_KEY="fa-root-key-001",
+        OPENVIKING_TIMEOUT_SECONDS=15.0,
+    )
+    monkeypatch.setitem(sys.modules, "app.config.setting", stub)
+
+    assert real_ov_config() == ("http://ov-fa.test:1933", "fa-root-key-001", 15.0)
+
+    monkeypatch.setattr(ov_client, "_get_ov_config", real_ov_config)
+    client = root_client()
+
+    assert client.api_key == "fa-root-key-001"
+    assert client.base_url == "http://ov-fa.test:1933"
+    assert client.timeout == 15.0
+
+
+@pytest.mark.asyncio
 async def test_tenant_admin_client_sets_identity_headers(mock_transport):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={"ok": True})
 
@@ -498,6 +496,7 @@ async def test_tenant_admin_client_sets_identity_headers(mock_transport):
     assert req.headers["x-openviking-user"] == "u-1"
 
 
+@pytest.mark.asyncio
 async def test_admin_system_apis_and_package_exports(mock_transport):
     mock_transport["handler"] = lambda req: httpx.Response(200, json={"ok": True})
 
