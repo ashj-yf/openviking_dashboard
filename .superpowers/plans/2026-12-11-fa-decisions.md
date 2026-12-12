@@ -181,3 +181,11 @@
 - **选择**：A，并去掉 403 `reason` 钩子——前端只凭 `/ov_user/me` 的 `must_change_password` 做路由拦截，后端 403 作为纵深防御走通用错误提示。
 - **理由**：对账表是经评审的契约，且有源码依据：FA 的 `CurrentUserOutSchema` 属于冻结代码，不会返回 `must_change_password`；FA 的改密服务不会清除门禁标记。FA 的异常处理器在生产环境会把响应 `data` 置空，依赖 `data.reason` 的前端逻辑上线后会静默失效。
 - **代价与回滚**：M12 已按旧约定写的改密接口封装与守卫取数需要返工。若后端日后提供等价的 403 机器可读原因，可再加拦截器分支，不影响主路径。
+
+### DEC-022 隔离 worktree 的创建基点是 `master`，不是集成分支
+- **状态**：已发生，已加防护
+- **问题**：用隔离 worktree 派发的 3 个子 agent，其分支都是「Created from c4f12af」（主检出 `master` 的 HEAD）。M2、M12 的分支随后被快进到当时的集成分支顶端（`424a749`、`9ed02a0`），M4 的没有——它在 `master` 的旧代码树上完成移植并提交（`2f3ca65`）。`master` 缺少 BRW 提交与 FA 快照：`backend/app/services/openviking/` 比 `pre-fa-migration` 少 138 行，`test_ov_data_browse.py` 不存在。
+- **备选**：A 核对 M4 产物后按原样进入评审，评审以 `pre-fa-migration` 为移植基准；B 让 M4 把提交变基到集成分支后重做验收；C 废弃 M4 的提交、在正确基点上重派。
+- **选择**：A。
+- **理由**：已做函数级核对——M4 的 5 个模块覆盖 `pre-fa-migration` 的全部 `def` / `class`（无缺失，仅新增 `stream`、`_get_ov_config` 等），4 个测试文件的旧用例名全部保留（用例数 8→22、7→9、10→11、10→11）；M4 只新增文件，cherry-pick 到集成分支不会冲突。B / C 的收益只是让它提前看到同样的旧代码，而它已经从正确来源取到了。
+- **代价与回滚**：函数体级别的移植保真度不在这次核对范围内，交由 M4 评审按 `git show pre-fa-migration:<path>` 逐文件比对；M4 合入后照例在集成分支重跑门禁。后续每次隔离 worktree 派发都在指令里写明：先确认 HEAD 等于指定基线提交，不等则 `git merge --ff-only` 后再开工。
