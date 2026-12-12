@@ -11,6 +11,8 @@
  * - 持久化存储 - 自动保存和恢复用户的语言偏好
  * - 全局注入 - 在任何组件中都可以使用 $t 函数进行翻译
  * - 类型安全 - 提供 TypeScript 类型支持
+ * - 分域文案 - `langs/ov/<域>.<语言>.json` 下的 OV 域文案按语言合并进消息表，
+ *   命名空间冲突或文件名不合约时抛错（业务域新增文案不必再改两个大文件）
  *
  * ## 支持的语言
  *
@@ -31,18 +33,106 @@ import { getSystemStorage, StorageKeyManager } from "@utils/storage";
 import enMessages from "./langs/en.json";
 import zhMessages from "./langs/zh.json";
 
+/** 语言 → 顶层命名空间 → 文案，即 `createI18n` 的 `messages` */
+type LocaleMessageTree = NonNullable<I18nOptions["messages"]>;
+
+/** 支持的语言，与 `messages` 的键一致 */
+const LOCALES: string[] = Object.values(LanguageEnum);
+
+/** OV 域分域文案的文件名：`<域>.<语言>.json` */
+const OV_DOMAIN_FILE_NAME = /^([^.]+)\.([^.]+)\.json$/;
+
+/**
+ * 解析分域文件所属的语言
+ * @param path 文件路径（`import.meta.glob` 的键）
+ * @returns 语言
+ * @throws 文件名不是 `<域>.<语言>.json`（语言取 `zh` / `en`）时抛错
+ */
+function resolveOvDomainLocale(path: string): string {
+  const fileName = path.slice(path.lastIndexOf("/") + 1);
+  const locale = OV_DOMAIN_FILE_NAME.exec(fileName)?.[2];
+  if (!locale || !LOCALES.includes(locale)) {
+    throw new Error(
+      `[i18n] 分域文案文件名不符合 \`<域>.<语言>.json\`（语言取 ${LOCALES.join(" / ")}）：${path}`
+    );
+  }
+  return locale;
+}
+
+/**
+ * 把 OV 域分域文案合并进各语言的消息表
+ *
+ * 分域文件放在 `src/locales/langs/ov/<域>.<语言>.json`，内容是一个 JSON 对象，顶层 key 即命名空间
+ * （例：`{ "changePassword": { ... } }`）。合并只发生在顶层：整个命名空间加入对应语言，不做深层合并。
+ * 业务域各自新增文案文件即可，不必再往 `langs/zh.json` / `langs/en.json` 两个大文件里追加 key。
+ *
+ * @param base 两个大文件的消息，键为语言
+ * @param domainModules `import.meta.glob` 的结果：键为文件路径，值为解析后的 JSON
+ * @returns 合并后的消息表（不修改入参）
+ * @throws 文件名不符合约定、内容不是 JSON 对象，或命名空间与已有 key 冲突时抛错，不静默覆盖
+ */
+export function mergeLocaleDomains(
+  base: LocaleMessageTree,
+  domainModules: Record<string, unknown>
+): LocaleMessageTree {
+  const merged: LocaleMessageTree = {};
+
+  // 语言 → 命名空间 → 声明它的文件，冲突时据此指出与谁重名
+  const holders = new Map<string, Map<string, string>>();
+
+  /** 登记一个命名空间；同一语言下已被声明即抛错 */
+  const claim = (
+    locale: string,
+    namespace: string,
+    from: string,
+    messages: LocaleMessageTree[string][string]
+  ): void => {
+    const namespaces = holders.get(locale) ?? new Map<string, string>();
+    const holder = namespaces.get(namespace);
+    if (holder !== undefined) {
+      throw new Error(
+        `[i18n] 分域文案命名空间冲突（${locale}）：顶层 key "${namespace}" 已由 ${holder} 声明，${from} 不能重复声明`
+      );
+    }
+    namespaces.set(namespace, from);
+    holders.set(locale, namespaces);
+    merged[locale] = { ...merged[locale], [namespace]: messages };
+  };
+
+  for (const [locale, namespaces] of Object.entries(base)) {
+    for (const [namespace, messages] of Object.entries(namespaces)) {
+      claim(locale, namespace, `langs/${locale}.json`, messages);
+    }
+  }
+
+  for (const [path, content] of Object.entries(domainModules)) {
+    const locale = resolveOvDomainLocale(path);
+    if (typeof content !== "object" || content === null || Array.isArray(content)) {
+      throw new Error(`[i18n] 分域文案文件必须是一个 JSON 对象：${path}`);
+    }
+    for (const [namespace, messages] of Object.entries(content)) {
+      claim(locale, namespace, path, messages);
+    }
+  }
+
+  return merged;
+}
+
 /**
  * 存储键管理器实例
  */
 const storageKeyManager = new StorageKeyManager();
 
 /**
- * 语言消息对象
+ * 语言消息对象：两个大文件 + OV 域分域文案（同步加载）
  */
-const messages = {
-  [LanguageEnum.EN]: enMessages,
-  [LanguageEnum.ZH]: zhMessages,
-};
+const messages = mergeLocaleDomains(
+  {
+    [LanguageEnum.EN]: enMessages,
+    [LanguageEnum.ZH]: zhMessages,
+  },
+  import.meta.glob("./langs/ov/*.json", { eager: true, import: "default" })
+);
 
 /**
  * 语言选项列表

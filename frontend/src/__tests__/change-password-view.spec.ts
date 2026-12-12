@@ -9,6 +9,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createI18n } from "vue-i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import zh from "@/locales/langs/zh.json";
+import zhOvChangePassword from "@/locales/langs/ov/change-password.zh.json";
 
 const mocks = vi.hoisted(() => ({
   changePassword: vi.fn(),
@@ -110,6 +111,9 @@ function meResponse(mustChangePassword: boolean) {
   };
 }
 
+/** 测试用消息与 `@/locales` 的加载结果一致：两个大文件 + OV 域分域文案（`changePassword.*` 在后者） */
+const zhMessages = { ...zh, ...zhOvChangePassword };
+
 /** 模拟「登录流程已加载 OV 身份」后进入改密页 */
 async function mountChangePassword(mustChangePassword = true) {
   const pinia = createPinia();
@@ -122,7 +126,7 @@ async function mountChangePassword(mustChangePassword = true) {
     legacy: false,
     locale: "zh",
     fallbackLocale: "zh",
-    messages: { zh },
+    messages: { zh: zhMessages },
   });
 
   const wrapper = mount(ChangePasswordView, {
@@ -195,7 +199,12 @@ describe("强制改密页 (/change-password)", () => {
       global: {
         plugins: [
           pinia,
-          createI18n({ legacy: false, locale: "zh", fallbackLocale: "zh", messages: { zh } }),
+          createI18n({
+            legacy: false,
+            locale: "zh",
+            fallbackLocale: "zh",
+            messages: { zh: zhMessages },
+          }),
         ],
       },
     });

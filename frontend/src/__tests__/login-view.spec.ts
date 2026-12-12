@@ -4,6 +4,7 @@ import { createI18n } from "vue-i18n";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import zh from "@/locales/langs/zh.json";
+import zhOvChangePassword from "@/locales/langs/ov/change-password.zh.json";
 
 const authMocks = vi.hoisted(() => ({
   getCaptcha: vi.fn(),
@@ -94,12 +95,13 @@ import { ElNotification } from "element-plus";
 import LoginView from "@/views/module_system/auth/login/index.vue";
 import { useConfigStore, useUserStore } from "@stores";
 
+/** 测试用消息与 `@/locales` 的加载结果一致：两个大文件 + OV 域分域文案 */
 function createTestI18n() {
   return createI18n({
     legacy: false,
     locale: "zh",
     fallbackLocale: "zh",
-    messages: { zh },
+    messages: { zh: { ...zh, ...zhOvChangePassword } },
   });
 }
 
