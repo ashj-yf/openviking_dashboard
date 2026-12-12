@@ -22,7 +22,7 @@
 import asyncio
 import gc
 import uuid
-from collections.abc import AsyncSession, Callable, Generator
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +40,7 @@ from _ov_support.b_support import (
 from _ov_support.common import TrackingAsyncStream, _ov_transport_sandbox, make_pin_ov_root_key
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_schema import AuthSchema, CoreUserSchema
 from app.core.ov_crypto import encrypt_secret
