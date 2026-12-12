@@ -68,7 +68,8 @@
 | tests/ov_rbac | （上一提交） | 42 passed | 42 passed（-W error 复跑亦 42 passed） | **持平** |
 | tests/ov_browse | （上一提交） | 121 passed | 121 passed（-W error 复跑亦 121 passed） | **持平** |
 | tests/ov_domain | （上一提交） | 79 passed | 79 passed（-W error 复跑亦 79 passed） | **持平** |
-| tests/ov_user | （本提交） | 99 passed | 99 passed（-W error 复跑亦 99 passed） | **持平** |
+| tests/ov_user | （上一提交） | 99 passed | 99 passed（-W error 复跑亦 99 passed） | **持平** |
+| tests/ov_credential | （本提交） | 25 passed | 25 passed（-W error 复跑亦 25 passed） | **持平** |
 
 注 1：ov_rbac 原 conftest 的 `_login` helper 无任何使用点（test_m9_endpoint_matrix.py:180 的
 `_login` 是测试文件自己的局部函数），换装按死代码剔除，re-export 面以 `__all__` 固定。
