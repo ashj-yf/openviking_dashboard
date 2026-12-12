@@ -1,4 +1,12 @@
-"""菜单权限种子与公共文件权限回归测试。"""
+"""菜单权限种子回归测试。
+
+M9（DEC-044 / DEC-044a）把种子裁剪到保留集：系统管理（用户 / 角色 / 菜单 / 字典 /
+参数 / 日志）与监控管理（在线用户）。本文件随裁剪同步修订断言：
+
+- 公共文件权限按钮挂在保留的日志管理页下，必须仍可分配；
+- 保留页面的详情 / 查询权限仍在种子中；
+- 已裁剪模块（ops / cache 监控）的按钮权限不再出现在种子里。
+"""
 
 import json
 from pathlib import Path
@@ -12,33 +20,25 @@ def _walk(nodes):
         yield from _walk(node.get("children") or [])
 
 
+def _permissions() -> set[str]:
+    return {n.get("permission") for n in _walk(json.loads(MENU_SEED.read_text(encoding="utf-8"))) if n.get("permission")}
+
+
 def test_common_file_permissions_are_assignable() -> None:
-    permissions = {n.get("permission") for n in _walk(json.loads(MENU_SEED.read_text(encoding="utf-8")))}
+    permissions = _permissions()
     assert "module_common:file:upload" in permissions
     assert "module_common:file:download" in permissions
 
 
 def test_detail_permissions_exist() -> None:
-    permissions = {n.get("permission") for n in _walk(json.loads(MENU_SEED.read_text(encoding="utf-8")))}
+    permissions = _permissions()
     assert "module_system:log:detail" in permissions
-    assert "module_monitor:cache:detail" in permissions
+    assert "module_system:user:detail" in permissions
 
 
-def test_ops_permission_buttons_exist() -> None:
-    permissions = {n.get("permission") for n in _walk(json.loads(MENU_SEED.read_text(encoding="utf-8")))}
-    expected = {
-        "module_ops:dbconsole:conn:create",
-        "module_ops:dbconsole:conn:update",
-        "module_ops:dbconsole:conn:delete",
-        "module_ops:dbconsole:query:execute",
-        "module_ops:ssh:create",
-        "module_ops:ssh:update",
-        "module_ops:ssh:delete",
-        "module_ops:ssh:terminal",
-        "module_ops:ssh:exec",
-        "module_ops:snippet:query",
-        "module_ops:snippet:create",
-        "module_ops:snippet:update",
-        "module_ops:snippet:delete",
-    }
-    assert expected <= permissions
+def test_pruned_module_permissions_removed() -> None:
+    """DEC-044 裁剪的模块（ops / cache 监控等）权限点不得再出现在种子里。"""
+    permissions = _permissions()
+    assert not any(p.startswith(("module_ops:", "module_ai:", "module_generator:", "module_task:")) for p in permissions)
+    assert "module_monitor:cache:detail" not in permissions
+    assert "module_monitor:server:query" not in permissions
