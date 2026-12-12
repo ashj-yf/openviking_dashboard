@@ -63,7 +63,12 @@
 
 | 包 | 换装提交 | 换装前 | 换装后 | 结果 |
 | --- | --- | --- | --- | --- |
-| tests/ov_audit | （本提交） | 15 passed | 15 passed（-W error 复跑亦 15 passed） | **持平** |
+| tests/ov_audit | 907353b | 15 passed | 15 passed（-W error 复跑亦 15 passed） | **持平** |
+| tests/ov_overview | 11ce10e | 32 passed | 32 passed（-W error 复跑亦 32 passed） | **持平** |
+| tests/ov_rbac | （本提交） | 42 passed | 42 passed（-W error 复跑亦 42 passed） | **持平** |
+
+注：ov_rbac 原 conftest 的 `_login` helper 无任何使用点（test_m9_endpoint_matrix.py:180 的
+`_login` 是测试文件自己的局部函数），换装按死代码剔除，re-export 面以 `__all__` 固定。
 
 ## §4 三项裁定
 
