@@ -44,18 +44,18 @@ _TEAM_ADMIN_ALLOWED = {
 }
 _USER_ALLOWED = {"ov:credential:view", "ov:browse:view"}
 
-#: M9 完成时必须已存在于路由表的操作（tenant 6 + user 12 + credential 4 + audit 2）
+#: M9/M11 完成时必须已存在于路由表的操作（tenant 6 + user 12 + credential 4 + audit 2 + overview 3）
 IMPLEMENTED_OPERATIONS = frozenset(
     (method, path)
     for method, path, _permission in ENDPOINT_PERMISSION_MATRIX
-    if path.startswith(("/ov_tenant", "/ov_user", "/ov_credential", "/ov_audit"))
+    if path.startswith(("/ov_tenant", "/ov_user", "/ov_credential", "/ov_audit", "/ov_overview"))
 )
 
-#: M10 / M11 待交付的操作（已存在则必须一致；M10/M11 简报会把这两组升级为「必须存在」）
+#: M10 待交付的操作（已存在则必须一致；M10 简报会把这组升级为「必须存在」）
 PENDING_OPERATIONS = frozenset(
     (method, path)
     for method, path, _permission in ENDPOINT_PERMISSION_MATRIX
-    if path.startswith(("/ov_overview", "/ov_browse"))
+    if path.startswith("/ov_browse")
 )
 
 
@@ -81,12 +81,12 @@ def _route_map(app: Any) -> dict[tuple[str, str], APIRoute]:
 
 
 def test_route_table_matches_endpoint_matrix(synced_client: TestClient) -> None:
-    """路由表逐条对账：24 个已实现操作必须存在且 AuthPermission 与矩阵一致；待补操作存在则必须一致。"""
+    """路由表逐条对账：27 个已实现操作必须存在且 AuthPermission 与矩阵一致；待补操作存在则必须一致。"""
     routes = _route_map(synced_client.app)
     for method, path, permission in ENDPOINT_PERMISSION_MATRIX:
         route = routes.get((method, path))
         if (method, path) in PENDING_OPERATIONS and route is None:
-            continue  # M10/M11 待交付：缺席可接受，出现则必须一致（断言同下）
+            continue  # M10 待交付：缺席可接受，出现则必须一致（断言同下）
         assert route is not None, f"{method} {path} 应已注册"
         gates = _collect_auth_permissions(route.dependant)
         if permission is None:
@@ -109,18 +109,18 @@ def test_no_unregistered_ov_permissions(synced_client: TestClient) -> None:
 
 
 def test_implemented_operations_present(synced_client: TestClient) -> None:
-    """M9 完成时：tenant 6、user 12、credential 4、audit 2 共 24 个操作必须出现在路由表里。"""
+    """M11 完成时：tenant 6、user 12、credential 4、audit 2、overview 3 共 27 个操作必须出现在路由表里。"""
     routes = _route_map(synced_client.app)
     missing = [(method, path) for method, path in IMPLEMENTED_OPERATIONS if (method, path) not in routes]
     assert not missing, f"已实现操作在路由表缺失: {missing}"
-    assert len(IMPLEMENTED_OPERATIONS) == 24
+    assert len(IMPLEMENTED_OPERATIONS) == 27
 
 
 def test_pending_operations_documented() -> None:
-    """显式待补清单：overview 3 + browse 15 共 18 个操作，由 M10 / M11 交付。"""
-    assert len(PENDING_OPERATIONS) == 18
-    assert sum(1 for _, p in PENDING_OPERATIONS if p.startswith("/ov_overview")) == 3
+    """显式待补清单：browse 15 个操作，由 M10 交付（overview 3 个已随 M11 落地）。"""
+    assert len(PENDING_OPERATIONS) == 15
     assert sum(1 for _, p in PENDING_OPERATIONS if p.startswith("/ov_browse")) == 15
+    assert sum(1 for _, p in PENDING_OPERATIONS if p.startswith("/ov_overview")) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +214,7 @@ def _is_permission_rejected(resp: httpx.Response) -> bool:
 def test_http_three_role_matrix(
     synced_client: TestClient, accounts: dict, matrix_targets: dict
 ) -> None:
-    """22 个带权限点的已实现操作 × 三角色，逐组合发最小合法请求。"""
+    """25 个带权限点的已实现操作 × 三角色，逐组合发最小合法请求。"""
     client = synced_client
     headers_by_role = {
         "admin": accounts["admin_headers"],
@@ -241,6 +241,9 @@ def test_http_three_role_matrix(
 
 def _resolve_request(method: str, path: str, role: str, accounts: dict, targets: dict) -> tuple[str, dict[str, Any] | None]:
     """把矩阵路径落到一次性靶子上，并给出该组合的最小合法体。"""
+    if path.startswith("/ov_overview"):
+        # GET 只读端点：{component} 填白名单内的合法值；越权组合在权限门禁即被拦，路径值不影响 403
+        return path.replace("{component}", "queue"), None
     if path.startswith("/ov_tenant"):
         if path == "/ov_tenant/":
             return path, {} if method == "POST" else None
