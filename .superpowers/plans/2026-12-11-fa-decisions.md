@@ -1,0 +1,183 @@
+# FA 迁移 · 自主决策台账（供事后审计）
+
+| 项 | 内容 |
+| --- | --- |
+| 文件 | `.superpowers/plans/2026-12-11-fa-decisions.md` |
+| 用途 | 执行期间凡「本来需要询问用户」的问题，先自行裁定并在此落盘：问题、备选方案、选择、理由、代价与回滚方式 |
+| 口径 | 2026-12-12 起用户授权执行方独立负责、不再中途询问。条目只追加不改写；需纠正时新增条目并引用原编号 |
+| 关联 | 计划 `2026-12-11-fa-migration.md` · 对账表 `2026-12-11-fa-contract-mapping.md` · 看板 `../sdd/2026-12-11-fa-migration/dashboard.md` |
+
+> 1. 方案文档 `docs/superpowers/plans/2026-12-11-fastapiadmin-migration.md` 位于本 worktree 未初始化的 `docs/` 子模块内，执行期间不可达；以下裁定以 `.superpowers/plans/` 下的计划与对账表为据，相对方案原文均为暂定。
+> 2. 对外且不可逆的动作（推送、发布、删除数据）一律默认不做；确有必要时同样记为一条。
+
+**优先审计项**（有工作树外影响或偏离计划原文）：DEC-002（git 配置）、DEC-003（分支）、DEC-004（`docs` tag 延后）、DEC-006（上游改动口径）、DEC-016 / DEC-021（M12 提前开工及其返工）、DEC-018（前端基线非全绿）。
+
+## 2026-12-12
+
+### DEC-001 先提交已拍板的计划与看板，再开工 M1
+- **状态**：已执行（`424a749`）
+- **问题**：指令「使用 subagent 开始工作」没有回答此前的二选一（先提交两份已拍板文档，还是直接开工 M1）。当时工作区有这两份文档的未提交修改，而 M1 子 agent 会在同一工作树提交。
+- **备选**：A 先把两份文档单独提交为基线再派发 M1；B 不提交，由 M1 顺带提交；C 停下来再问一次。
+- **选择**：A。
+- **理由**：M1 的评审范围按 `BASE..HEAD` 计算，脏工作区会把 140 行计划修订混进 M1 的 diff；内容已由用户逐条拍板，提交只是落盘。
+- **代价与回滚**：未推送；`git reset --soft 285ab02` 可撤回提交并保留改动。
+
+### DEC-002 在主仓库本地 git 配置写入提交身份
+- **状态**：已执行；**影响主仓库的全部 worktree 与主检出**
+- **问题**：全局配置设了 `user.useconfigonly=true` 且没有 `user.name` / `user.email`，任何 `git commit` 直接报 `Author identity unknown`（M1 首次提交即失败）。
+- **备选**：A 在仓库本地配置（`D:/python-workspace/openviking_dashboard/.git/config`）写入 `user.name=御风`、`user.email=eternallyyf@163.com`；B 每条提交命令用 `-c user.name=… -c user.email=…` 或 `GIT_AUTHOR_*` 环境变量临时注入；C 改全局配置；D 停下来问。
+- **选择**：A。
+- **理由**：仓库历史提交全部是该身份，无需猜测；B 要求每个子 agent 的每次提交都带参数，多个独立 worktree 并行时无法保证；C 波及本机所有仓库。
+- **代价与回滚**：主检出及其它 worktree 今后未显式指定身份的提交都会落到这个身份（其它会话此前如何提供身份未知）。撤销：`git config --unset user.name && git config --unset user.email`。
+
+### DEC-003 迁移提交落在 `analyze-project-analysis`，而非计划写的 `feat/fa-migration`
+- **状态**：执行中，收尾时处理
+- **问题**：计划头写明分支为 `feat/fa-migration`；当前 Orca worktree 检出的是 `analyze-project-analysis`（起步时两者同指 `285ab02`），本地不存在 `feat/fa-migration` 分支。
+- **备选**：A 在当前分支继续提交，全部完成后在最终提交上建立本地 `feat/fa-migration`（可快进），不推送；B 现在把 worktree 切到新建的 `feat/fa-migration`；C 另开 worktree 承载 `feat/fa-migration` 并搬运已产生的提交。
+- **选择**：A。
+- **理由**：Orca worktree 与分支名绑定，中途切换有打乱其状态的风险；起点相同，最终快进即可，不需要改写历史。
+- **代价与回滚**：收尾前 `origin/feat/fa-migration` 不含迁移提交。是否推送、是否给 worktree 改名留给用户决定。
+
+### DEC-004 M1 对账表的落盘位置；`docs/` 子模块 tag 延后
+- **状态**：已执行（`9ed02a0`）
+- **问题**：计划要求 M1「打 `pre-fa-migration` tag（主仓 + docs）」并产出对账表，但没有指定对账表路径；`docs/` 是未初始化的子模块，本 worktree 内无法在其上打 tag。
+- **备选**：A 对账表写入纳入版本控制的 `.superpowers/plans/2026-12-11-fa-contract-mapping.md`，主仓 tag 照打，`docs` 仓 tag 登记为延后项；B 初始化 `docs/` 子模块后把对账表写进 `docs/` 并补打 tag；C 对账表只放被 git 忽略的 SDD 工作区。
+- **选择**：A。
+- **理由**：B 需要访问子模块远端并改变 worktree 的子模块状态，属于工作树外副作用，且 `docs/` 是独立仓库；C 会被 `git clean -fdx` 清掉，也无法跨设备审计。
+- **代价与回滚**：`docs` 仓（`c2b13b7`）暂无同名回滚锚点，事后 `git tag pre-fa-migration c2b13b7` 即可补上。
+
+### DEC-005 M2 整体替换 `backend/`，旧代码只经 tag 读取
+- **状态**：已下达 M2
+- **问题**：FA 后端与旧后端都叫 `backend/`，而 M4–M11、M16 需要持续对照旧代码与旧测试。
+- **备选**：A 旧 `backend/` 整体替换，旧代码经 `git show pre-fa-migration:<path>` 读取；B 把旧后端保留为 `backend_legacy/`；C 新后端放 `backend_fa/`。
+- **选择**：A。
+- **理由**：B / C 会在仓库里留下两个 `app` 包，pytest、ruff、import 极易串包；Dockerfile 与计划路径都是 `backend/`；tag 已保证旧代码不丢。
+- **代价与回滚**：子 agent 取旧代码要多一条 git 命令；要看完整旧树时 `git worktree add <dir> pre-fa-migration` 即可。
+
+### DEC-006 「定制只在 `app/plugin/` 与 `app/core/`」的执行口径
+- **状态**：执行口径，逐任务适用
+- **问题**：全局约束写「定制只在 `app/plugin/` 与 `app/core/` 桥接面」，但计划自己的 M2 就要求改 `app/__init__.py`、`app/api/v1/routers.py`、`app/scripts/initialize.py`、`app/config/setting.py`、`pyproject.toml`；密码哈希兼容只能改 `app/utils/password_util.py`（冻结的登录链路直接调用它）。字面执行不可行。
+- **备选**：A 硬红线定为「不改 `upstream/`、不改 `app/modules/`」；`app/core/`、`app/config/`、`app/utils/`、`app/scripts/`、`app/api/`、`app/__init__.py`、`main.py`、`alembic/`、`pyproject.toml` 允许必要的最小改动，每个任务在报告里列出「上游文件改动清单」；B 严格字面执行，把密码兼容等需求挪进 `app/modules/` 实现；C 用 import 期 monkeypatch 绕开。
+- **选择**：A。
+- **理由**：B 触碰的是更重要的红线；C 隐蔽、难审计。A 把偏离显式化，日后升级 FA 时可按清单逐条对照。
+- **代价与回滚**：上游漂移点增多，升级时合并成本上升；清单随各任务报告可查。
+
+### DEC-007 路由前缀口径：对外 `/api/v1/…`，OpenAPI 快照记内部路径
+- **状态**：已写入 M1 对账表，M18 落地
+- **问题**：FA 用 `FastAPI(root_path="/api/v1")`，插件挂在 `/ov_*`、内置模块挂在 `/system`、`/monitor`。需要明确对外路径与快照、测试里的路径口径，否则 Nginx、快照、`contract-check` 会各说各话。
+- **备选**：A 对外统一 `/api/v1/ov_*`（Nginx `location /api/v1` 原样转发），OpenAPI 快照记内部路径、由 `servers` 声明 `/api/v1`；B Nginx 剥掉 `/api/v1` 再转发；C 插件直接挂到 `/api/v1/ov_*`，放弃 `root_path`。
+- **选择**：A。
+- **理由**：与上游默认行为一致；B 要改 Nginx 且与上游 docker 配置相悖；C 会让内置模块与插件的路径口径分裂。
+- **代价与回滚**：后端同时接受带与不带 `/api/v1` 的请求（`root_path` 的固有行为），`contract-check` 需做路径归一；是否收紧为只认带前缀请求留到 M20 评估。
+
+### DEC-008 密码哈希兼容：按格式分派校验，不做自动重哈希
+- **状态**：下达 M3
+- **问题**：现网用 bcrypt（`$2b$`），FA `PwdUtil` 只认 pbkdf2-sha256，存量用户迁入后无法登录。计划只评审了 OV user key 密文（C4），没有覆盖密码哈希。
+- **备选**：A 让 `PwdUtil.verify_password` 按哈希格式分派：`$2a/$2b/$2y$` 走 bcrypt 校验，其余走原逻辑；不自动重哈希，用户下次改密自然换成 pbkdf2；B 登录成功后自动重哈希（需要在冻结的登录服务之后加钩子）；C 迁移时给全员重置密码。
+- **选择**：A。
+- **理由**：C 不可接受；B 要在冻结模块外绕出登录后钩子，复杂且隐蔽；A 改动最小（仅 `app/utils/password_util.py`，依据 DEC-006）。
+- **代价与回滚**：需要引入 `bcrypt` 依赖（M2 已要求）；长期不登录的存量用户保留 bcrypt 哈希，无功能影响。
+
+### DEC-009 敏感端点「禁响应体落库」的挂载方式
+- **状态**：下达 M3 / M7 / M10
+- **问题**：计划要求 `credentials` 揭露端点与 `browse/search/*` 的响应体不得写入 `sys_operation_log`，但没规定实现方式；FA 的 `OperationLogRoute` 默认对所有非 GET 请求记录响应体。
+- **备选**：A 在 `app/core/router_class.py` 提供显式开关，由这些端点逐个绑定；B 在日志写入路径维护一份按路径匹配的全局清单；C 改 `app/modules/system/log` 的写入服务。
+- **选择**：A。
+- **理由**：C 违反 `app/modules/` 零改动；B 的清单远离端点定义，新增端点容易漏；A 在端点处可见，且落在允许改动的范围。
+- **代价与回滚**：漏绑不会报错，由 M16 的专项回归（断言 `sys_operation_log` 不含这些端点的响应体）兜底。
+
+### DEC-010 `KeyRecord` 部分唯一索引双方言声明
+- **状态**：下达 M6
+- **问题**：现网只声明了 `sqlite_where`，PostgreSQL 下不会生成部分唯一索引。
+- **备选**：A 同一索引同时声明 `sqlite_where=text("is_current")` 与 `postgresql_where=text("is_current")`；B 按方言分别维护迁移分支；C 放弃部分唯一索引，改在服务层保证。
+- **选择**：A，并在 SQLite 与 PostgreSQL 上各验证一次「第二条 `is_current` 行被拒绝」。
+- **理由**：B 让迁移链分叉；C 在并发下保证不了唯一。
+- **代价与回滚**：谓词在某一方言下不生效时，上述测试会直接暴露；修正只涉及一处模型声明与一条迁移。
+
+### DEC-011 团队隔离（`tenant_id`）的落点
+- **状态**：下达 M3 / M5 / M6
+- **问题**：FA `Permission.data_scope` 不能按 `tenant_id` 隔离（已实证）；计划要求「在 CRUD / Service 层单点注入」，但没规定这个单点放哪。
+- **备选**：A 在 `app/core/` 放一个不导入插件模型的上下文与校验函数（携带 `tenant_id`、`ov_role`、`is_env_admin`、`must_change_password`），各插件 CRUD 调用；B 放在 `module_ov_user` 的 service 里，其它插件反向依赖它；C 每个插件 controller 各写一份过滤。
+- **选择**：A。
+- **理由**：鉴权依赖在 `app/core/dependencies.py`，它需要这些字段；core 反向 import 插件会造成层次倒置与循环导入；C 正是评审关注点里点名的散落风险。
+- **代价与回滚**：core 引用插件表只能用字符串外键；若日后 core 确需插件类型，再把函数下沉到插件层。
+
+### DEC-012 过渡期（M2–M17）门禁口径
+- **状态**：执行口径
+- **问题**：全局约束要求每任务 `pytest -W error` 全绿、`ruff check app/` 零告警、`contract-check` 通过；但 M2 替换后端后，300 个旧用例到 M16 才重建完，旧 `contract-check` 到 M18 才适配。逐字执行会让 M2–M17 全部「不达标」。
+- **备选**：A 「全绿」指当前树里存在的测试全绿，用例数量等价在 M16 闭合、契约门禁在 M18 闭合；B 保留旧测试目录并允许长期红；C 每个任务补写等量旧用例。
+- **选择**：A。
+- **理由**：B 让门禁长期失效；C 与任务拆分重复。
+- **代价与回滚**：M2–M15 期间测试数量远少于现网，回归保护变弱；M16 出口判据为覆盖全部 49 个操作，缺口在那里集中暴露。
+
+### DEC-013 前端目录：FA 的 `frontend/web` 直接落到 `frontend/`
+- **状态**：已下达 M12
+- **问题**：计划 M12 的交付物写的是 `frontend/web/src/views/`，而仓库现有前端、`frontend/contract/openapi.json`、`frontend/scripts/contract-check.mjs` 都在 `frontend/`，且明确不引入 `frontend/app/`。
+- **备选**：A 把 FA `frontend/web` 的内容落到 `frontend/`，`contract/` 与 `scripts/` 原位保留；B 照搬上游结构放 `frontend/web/` 并挪动 `contract/`、`scripts/`；C 新旧前端并存。
+- **选择**：A。
+- **理由**：没有 `frontend/app/` 时 `frontend/web/` 这一层没有意义；A 让 M18 与 Dockerfile 的路径都不用变。
+- **代价与回滚**：与上游目录层级差一层，对照上游文件时需注意；改回只是移动目录加改 3 处路径。
+
+### DEC-014 执行顺序：后端与契约冻结先于前端页面
+- **状态**：主线顺序（M12 例外见 DEC-016）
+- **问题**：M12 依赖「M3 + 契约冻结」，M18 依赖 M9 / M10 / M11；按编号顺序做会让前端在后端接口未定型时开工。
+- **备选**：A M2–M11 → M16 → M18 冻结快照 → M12–M15 → M17 → M19 → M20；B 按编号顺序；C 前后端同时开工、后补契约。
+- **选择**：A。
+- **理由**：前端只对一份冻结快照编程，避免返工。
+- **代价与回滚**：前端整体后移。
+
+### DEC-015 并发与隔离方式（总并发上限 4）
+- **状态**：执行中
+- **问题**：用户要求在串行 SDD 流程上增加 1–2 个并发、总数不超过 4；SDD 默认同一工作树串行，因为单个任务的评审范围 `BASE..HEAD` 不能混入别的任务的提交。
+- **备选**：A 每个并行任务一个独立 worktree、各自分支，完成后按依赖顺序 cherry-pick 回集成分支，集成后重跑门禁；B 多个 agent 共用主工作树，只靠路径不重叠约束；C 不并发。
+- **选择**：A；实现类 2–3 个并行，含评审类不超过 4 个。
+- **理由**：B 的提交在同一分支交错，评审范围无法干净切分，还有误暂存他人文件的风险；A 的代价是一次 cherry-pick 加一次集成验证。
+- **代价与回滚**：各任务只在「没有其它任务改动」的树上验证过，任务间接口问题要到集成后才暴露——每合入一个任务都在集成分支重跑门禁，红了就恢复对应实现 agent 修。worktree 建在主仓库 `.claude/worktrees/` 下，任务结束后清理。
+
+### DEC-016 M12 提前到与 M2 并行（偏离「M12 依赖 M3 + 契约冻结」）
+- **状态**：已执行
+- **问题**：为了用上并发额度，M12（前端骨架 + 登录壳）在 M3 与契约冻结之前就开工了。
+- **备选**：A 提前开工，理由是它只对接上游 v3.4.1 已冻结的 FA 内置接口；B 等 M3 与 M18 完成后再做；C 只先做与接口无关的部分（裁剪、构建）。
+- **选择**：A。
+- **理由**：登录、登出、取当前用户都是 FA 内置接口，不随后续任务变化；前端是整条链里工作量最大的阶段（15 人日），提前开工缩短总周期。
+- **代价与回滚**：与后端的桥接约定可能漂移——这一点已经发生，见 DEC-021。
+
+### DEC-017 M1 以「带关切完成」回报后直接进入评审
+- **状态**：已执行
+- **问题**：M1 回报 `DONE_WITH_CONCERNS`，三条关切：前端基线 3 条环境兼容失败；旧 `pyproject.toml` 未声明 `ruff` 且 FA 密码哈希与现网不兼容；`docs/` 子模块 tag 延后。
+- **备选**：A 按「关切属于观察项则记录并进入评审」处理；B 先处理完关切再评审。
+- **选择**：A。
+- **理由**：三条都不影响 M1 自身交付物的正确性，且均已各有去处（DEC-018、M2 与 DEC-008、DEC-004）。
+- **代价与回滚**：无。
+
+### DEC-018 前端基线 3 / 237 失败：原样记录，不修旧测试
+- **状态**：已记录（看板第三节）
+- **问题**：M1 实跑现网前端 `npm test` 为 234 通过 / 3 失败（exit 1）。失败归因为本机 Node v24.16.0 × jsdom 25 的 `Blob.text`、`AbortSignal` 兼容性；看板此前的「221 通过」在本机无法复现为全绿。
+- **备选**：A 原样记录读数与归因，继续执行；B 先修旧 React 前端的 3 个用例；C 安装 Node 22 重跑求证。
+- **选择**：A。
+- **理由**：旧前端在 M12 会被整体替换，修它没有价值；C 要在本机装另一套 Node 运行时，超出仓库范围。归因依据是堆栈与 API 行为（jsdom 25 的 `Blob` 没有 `text()`，其 `AbortSignal` 不被 Node 24 的 fetch 接受），不是跨版本重跑得到的。
+- **代价与回滚**：「迁移前基线」在本机不是全绿，前端测试这一行不能当作全绿锚点。如需确认归因，在 Node 22 下跑一次 `npm test` 即可证实或证伪；M17 重建测试时避开同款 DOM 环境。
+
+### DEC-019 M3 增补 C3 范围：登出与刷新令牌的裸 JWT 请求体
+- **状态**：已写入对账表，下达 M3
+- **问题**：M1 评审发现 FA `OperationLogRoute` 只对 JSON 对象里的键做脱敏；`POST /system/auth/logout` 与 `POST /system/auth/token/refresh` 的请求体是裸 JSON 字符串（JWT），会原样写入 `sys_operation_log.request_payload`。计划的 C3 清单没有这两项。
+- **备选**：A 纳入 M3，在 `app/core/router_class.py` 对这两个路径屏蔽请求体落库；B 不处理（上游既有行为）；C 关闭全局操作日志。
+- **选择**：A。
+- **理由**：违反本项目的审计红线（令牌、密钥不得明文落库）；改动点在 `app/core/`，不碰 `app/modules/`。
+- **代价与回滚**：对上游行为的一处有意偏离，列入 M3 的上游改动清单。
+
+### DEC-020 M4 测试与旧 conftest 解耦
+- **状态**：已通知 M4
+- **问题**：M4 在旧代码树上开发，测试目录位于 `backend/tests/` 之下，会自动加载旧 `backend/tests/conftest.py` 与旧 `app.core.config`；M2 合入后两者都不存在。
+- **备选**：A 要求 M4 测试自包含（自带 conftest、只打桩自己的配置读取函数、显式标记 asyncio），并用 `--confcutdir=tests/ov_openviking` 证明不依赖根 conftest；B 等集成后红了再修；C M4 推迟到 M2 合入之后。
+- **选择**：A。
+- **理由**：成本只是一条附加验收命令；B 会多一轮修复循环；C 白白放弃一个可并行的任务。
+- **代价与回滚**：无。
+
+### DEC-021 前后端「改密门禁」桥接契约以对账表为准
+- **状态**：已通知 M12
+- **问题**：M12 派发时对账表尚未产出，我在 M12 简报里自行约定：改密页调用 FA 原生 `PUT /system/user/password/change`；`must_change_password` 从 `/system/user/current/info` 读取；拦截器识别 `403 + data.reason === "password_change_required"`。M1 对账表（已过评审）的口径不同：改密页只调 `POST /ov_user/change-password`，OV 上下文（含 `must_change_password`）来自 `GET /ov_user/me`。
+- **备选**：A 以对账表为准并通知 M12 改向；B 维持 M12 简报的约定，让后端（M3 / M6）反过来适配前端；C 两套并存。
+- **选择**：A，并去掉 403 `reason` 钩子——前端只凭 `/ov_user/me` 的 `must_change_password` 做路由拦截，后端 403 作为纵深防御走通用错误提示。
+- **理由**：对账表是经评审的契约，且有源码依据：FA 的 `CurrentUserOutSchema` 属于冻结代码，不会返回 `must_change_password`；FA 的改密服务不会清除门禁标记。FA 的异常处理器在生产环境会把响应 `data` 置空，依赖 `data.reason` 的前端逻辑上线后会静默失效。
+- **代价与回滚**：M12 已按旧约定写的改密接口封装与守卫取数需要返工。若后端日后提供等价的 403 机器可读原因，可再加拦截器分支，不影响主路径。

@@ -5,6 +5,7 @@
 
 基线：`dc27580`（BRW 批次产物）→ `1925aac`（FA v3.4.1 基线快照，已推送）→ `0042093`（BRW 终审修复轮，站位拍板「保留」）→ `285ab02`（计划与看板入库）。
 计划：`../../plans/2026-12-11-fa-migration.md` · 方案：`docs/superpowers/plans/2026-12-11-fastapiadmin-migration.md`（P0–P7 / 计划基线 41.5 人日，D6 跳过 M8 后有效 40.5 人日 / D1–D7 & C1–C4 已全部拍板）。
+决策台账：`../../plans/2026-12-11-fa-decisions.md`（执行期自主裁定记录，供事后审计）。
 
 > **看板口径**：每任务完成后更新「任务状态」与「阶段进度」两张表，并在文末「变更日志」追加一行（append-only，不改写历史行）。人日按计划数计，不按实际重估；重估须在变更日志留痕。
 
@@ -125,3 +126,4 @@
 | 2026-12-11 | **站位拍板：保留。** 用户指示「保留即可」——`0042093` 留在 `feat/fa-migration`，不迁回 `feat/browse-dashboard`。处理方式：`feat/fa-migration` 自此为「BRW 收口 + FA 基线」的合并起点，M1 打 `pre-fa-migration` tag 时须落在 `0042093` 上（而非 `dc27580`），以保证回滚锚点覆盖 BRW 终审修复。方案 §7「两流不混」的原文属该文档笔误性质偏差，已在本地记此偏离，待下次 docs 同步时一并订正。`0042093` 仍为本地未推送（ahead 1），未推。 |
 | 2026-12-12 | **源码评审补齐 + 全部决策拍板定稿（D1–D7 & C1–C4 & A1–A2）**：① 补齐方案附录 C 最后一项实证——`app/core/permission.py` `data_scope` 仅按创建人部门过滤，不可作团队隔离（改插件 CRUD 显式 `tenant_id` 隔离），并登记上游 `app.frontend()` Bug、`DEMO_ENABLE=true`、C3 操作日志漏脱敏、C4 密文派生撞车；② 用户拍板：D1 全量迁移、D2 一步切 PostgreSQL 且开发双兼容 SQLite（A1）、D3 沿用 5 容器（MySQL 换 PG）、D4 Compose 内 OV/FA 共用 Redis（独立 DB + 前缀隔离，A2；R4 升为高关注）、D5 `sys_user + ov_user_profile` 1:1、D6 首期不迁 LDAP（M8 标 ⏭️ 已跳过，有效计划人日从 41.5 调为 40.5；PG 双兼容与共享 Redis 校验在 M2/M3/M16/M19/M20 内部吸收）、D7 除 LDAP 外 12 页全保留、C1 统一 FA `/ov_*` 路径、C2 统一 FA `ResponseSchema` 信封 + `ErrorResponse` 透传 `ov_status`、C3/C4 全加固。阻塞解除，进入 M1 待启动状态。 |
 | 2026-12-12 | **Task M1 完成并通过双维评审（`424a749..5b4c6a1`）**：本地 annotated tag `pre-fa-migration` 落于 `0042093`（`docs/` 子模块 `c2b13b7` 延后主仓同步补打）；实跑 `0042093` 双端基线（后端双 300 passed、前端 234/237 见 Node 24×jsdom 差异、`tsc`/`build`/`contract-check` 均通过）；产出 44×49 权威契约对账表（`P=42/38`、`R=2/2`、`N=1/1`、`S=4/3`），并在 R1 修复评审发现的 `POST /system/auth/logout` 裸字符串体与 JWT 明文落操作日志缺口（预警传导至 M3）。同时按并发策略（≤4）并行推进独立 worktree 的 M2（后端骨架）与 M12（前端骨架）。 |
+| 2026-12-12 | **执行模式变更 + 决策台账建立**：用户指示此后由执行方独立负责、不再中途询问，需决策处自行裁定并落盘。新增 `.superpowers/plans/2026-12-11-fa-decisions.md`，回填截至目前的全部裁定（DEC-001～DEC-021，含 git 配置、分支、对账表位置、上游改动口径、M12 提前开工与桥接契约改向、前端基线非全绿），供事后审计。 |
