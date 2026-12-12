@@ -1,12 +1,14 @@
 """OV 数据看板（M10）测试包共享夹具。
 
-搭建方式与 ``tests/ov_rbac/conftest.py`` 同款（M9 已验证）：每个测试模块一份独立的
-真实应用 + 独立临时 SQLite 库（PG 专项跑 ``TEST_DB_NAME`` 指定的共享库，逐模块
-drop_all + create_all 重置），建表 → ``stamp head`` → FA 种子导入 → 启动对账
-``sync_ov_rbac``；请求经 ``dependency_overrides`` 指向本包会话工厂，认证走真实登录
-路径；OV 调用一律命中 ``set_test_transport`` 测试传输层，绝不访问真实网络。
+搭建方式与 ``tests/ov_rbac/conftest.py`` 同款（M9 已验证），M16 换装后由
+``tests/_ov_support/b_support`` / ``a_support`` / ``common`` 提供（对账基准见 BLUEPRINT.md
+§2.3 / §2.4）：每个测试模块一份独立的真实应用 + 独立临时 SQLite 库（PG 专项跑
+``TEST_DB_NAME`` 指定的共享库，逐模块 drop_all + create_all 重置），建表 → ``stamp head``
+→ FA 种子导入 → 启动对账 ``sync_ov_rbac``；请求经 ``dependency_overrides`` 指向本包会话
+工厂，认证走真实登录路径；OV 调用一律命中 ``set_test_transport`` 测试传输层，绝不访问
+真实网络。
 
-与 M9 夹具的两处差异：
+与 M9 夹具的两处差异（本包扩展件，保留本地）：
 
 - 看板账号带留存的 ``ov_user_key_encrypted``（数据面代理要解密构造客户端），
   另有按需造账号的工厂夹具（停用 / 软删 / 无 key / 不可解密 / 无权限等）；
@@ -19,69 +21,66 @@ drop_all + create_all 重置），建表 → ``stamp head`` → FA 种子导入 
 
 import asyncio
 import gc
-import json
-import os
-import tempfile
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Generator
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from alembic import command
-from fastapi import FastAPI
+from _ov_support.a_support import ov_calls, ov_mock
+from _ov_support.b_support import (
+    ModuleEnv,
+    make_module_db_uri,
+    open_isolated_env,
+)
+from _ov_support.b_support import (
+    login_raw as _login_raw,
+)
+from _ov_support.b_support import (
+    mock_redis_scan_support_isolated as _mock_redis_scan_support,
+)
+from _ov_support.common import TrackingAsyncStream, _ov_transport_sandbox, make_pin_ov_root_key
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.pool import NullPool
+from sqlalchemy import select
 
-from app.config.path_conf import ALEMBIC_VERSION_DIR
-from app.config.setting import settings
-from app.core.base_model import MappedBase
 from app.core.base_schema import AuthSchema, CoreUserSchema
-from app.core.database import create_async_engine_and_session
-from app.core.dependencies import db_getter
 from app.core.ov_crypto import encrypt_secret
 from app.modules.system.role.model import RoleModel
 from app.modules.system.user.model import UserModel, UserRolesModel
 from app.plugin.module_ov_openviking import client as ov_client
-from app.plugin.module_ov_openviking.client import reset_test_transport, set_test_transport
 from app.plugin.module_ov_tenant.model import Tenant
 from app.plugin.module_ov_user.model import OVUserProfile
-from app.scripts.initialize import InitializeData
 from app.utils.password_util import PwdUtil
 
-#: 包内统一使用的 root key（经 settings 缝钉死，测试不读真实配置）
+__all__ = [
+    "TEST_ROOT_KEY",
+    "Account",
+    "TrackingAsyncStream",
+    "_assert_no_leaked_ov_clients",
+    "_login_raw",
+    "_make_accounts",
+    "_mock_redis_scan_support",
+    "_ov_transport_sandbox",
+    "_pin_ov_root_key",
+    "accounts",
+    "auth_of",
+    "db_session",
+    "json_of",
+    "make_account",
+    "make_request",
+    "make_stream",
+    "ov_calls",
+    "ov_mock",
+    "synced_client",
+    "synced_env",
+]
+
 TEST_ROOT_KEY = "ov-browse-test-root-key"
 
-_TEST_DB_TYPE = os.getenv("TEST_DB_TYPE", "sqlite").lower()
+_module_db_uri = make_module_db_uri("ov_browse_test_")
 
-#: SQLite 模式下每个测试模块一个独立的库文件（模块级隔离）
-_DB_DIR = Path(tempfile.mkdtemp(prefix="ov_browse_test_"))
-
-if _TEST_DB_TYPE == "postgres":
-    # PG 专项：复用 TEST_DB_NAME 指定的库（每个模块夹具 drop_all + create_all 重置状态）
-    def _module_db_uri(module_name: str) -> str:  # noqa: ARG001 - 与 SQLite 分支同签名
-        return settings.ASYNC_DB_URI
-else:
-    def _module_db_uri(module_name: str) -> str:
-        return f"sqlite+aiosqlite:///{(_DB_DIR / f'{module_name}.db').as_posix()}"
-
-
-@pytest.fixture(autouse=True)
-def _pin_ov_root_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "OPENVIKING_ROOT_KEY", TEST_ROOT_KEY)
-
-
-@pytest.fixture(autouse=True)
-def _ov_transport_sandbox() -> AsyncGenerator[None, None]:
-    """包内所有测试默认注入 MockTransport（200 空对象），杜绝真实网络。"""
-    set_test_transport(httpx.MockTransport(lambda req: httpx.Response(200, json={})))
-    yield
-    reset_test_transport()
+_pin_ov_root_key = make_pin_ov_root_key(TEST_ROOT_KEY)
 
 
 @pytest.fixture(autouse=True)
@@ -102,110 +101,15 @@ def _assert_no_leaked_ov_clients() -> Generator[None, None, None]:
     assert not leaked, f"用例结束后仍有未关闭的 OVClient: {leaked}"
 
 
-@dataclass
-class ModuleEnv:
-    """单个测试模块独享的应用与数据库环境。"""
-
-    client: TestClient
-    engine: object
-    session_factory: object
-
-
-async def _bootstrap_db(engine, session_factory) -> None:  # noqa: ANN001 - 引擎/工厂类型由工厂函数给出
-    """建表 → 标记 alembic head → FA 种子导入 → 重置 admin 口令（对齐 M9 包与 FA 空库自举）。"""
-    async with engine.begin() as conn:
-        if _TEST_DB_TYPE == "postgres":
-            await conn.run_sync(MappedBase.metadata.drop_all)
-        await conn.run_sync(MappedBase.metadata.create_all)
-    if any(p.name != "__init__.py" for p in ALEMBIC_VERSION_DIR.glob("*.py")):
-        await asyncio.to_thread(command.stamp, _alembic_config(), "head")
-    async with session_factory() as db, db.begin():
-        await InitializeData()._InitializeData__init_data(db)  # noqa: SLF001
-    async with session_factory() as db, db.begin():
-        await db.execute(
-            update(UserModel)
-            .where(UserModel.username == "admin")
-            .values(password=await PwdUtil.ahash_password("admin123"))
-        )
-
-
-def _alembic_config():
-    """与 FA 启动同源的 alembic 配置（对齐 ``InitializeData.__apply_migrations``）。"""
-    from alembic.config import Config
-
-    from app.config.path_conf import BASE_DIR
-
-    return Config(str(BASE_DIR / "alembic.ini"))
-
-
-@asynccontextmanager
-async def _package_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """模块包的精简 lifespan：只接 Redis（根 conftest 已把 ``Redis.from_url`` patch 成会话级 mock）。"""
-    from redis.asyncio import Redis
-
-    app.state.redis = Redis.from_url(settings.REDIS_URI, encoding="utf-8", decode_responses=True)
-    yield
-
-
-def _build_app(session_factory) -> FastAPI:  # noqa: ANN001
-    """构建隔离应用：真实 create_app()，请求会话指向本包的库。"""
-    from app import create_app  # 延迟导入：种子导入完成后再构建应用
-
-    app = create_app()
-    app.router.lifespan_context = _package_lifespan
-
-    async def _request_session() -> AsyncGenerator[AsyncSession, None]:
-        async with session_factory() as session, session.begin():
-            yield session
-
-    app.dependency_overrides[db_getter] = _request_session
-    return app
-
-
 @pytest.fixture(scope="module")
 def synced_env(request) -> Generator[ModuleEnv, None, None]:
     """种子自举 + 启动对账一次：本包全部用例的基线环境（每模块独立）。"""
-    poolclass = NullPool if _TEST_DB_TYPE == "postgres" else None
-    engine, session_factory = create_async_engine_and_session(
-        _module_db_uri(request.module.__name__), poolclass=poolclass
-    )
-    asyncio.run(_bootstrap_db(engine, session_factory))
-    app = _build_app(session_factory)
-
-    from app.plugin.ov_rbac import sync_ov_rbac
-
-    async def _run_sync() -> None:
-        async with session_factory() as db, db.begin():
-            await sync_ov_rbac(db)
-
-    asyncio.run(_run_sync())
-
-    # 操作日志落库（router_class._write_operation_log_async）直连全局 async_db_session：
-    # 本包把它指向模块会话工厂，sys_operation_log 断言才与请求会话落在同一个库
-    # （SQLite 模式下两者不是同一个库）
-    import app.core.router_class as _router_class
-
-    original_session_factory = _router_class.async_db_session
-    _router_class.async_db_session = session_factory
-    try:
-        with TestClient(app) as client:
-            yield ModuleEnv(client=client, engine=engine, session_factory=session_factory)
-    finally:
-        _router_class.async_db_session = original_session_factory
-    asyncio.run(engine.dispose())
+    yield from open_isolated_env(request, module_db_uri=_module_db_uri, sync=True, redirect_oplog=True)
 
 
 @pytest.fixture(scope="module")
 def synced_client(synced_env: ModuleEnv) -> TestClient:
     return synced_env.client
-
-
-def _login_raw(client: TestClient, username: str, password: str) -> tuple[dict[str, str], str]:
-    """走真实登录接口换取认证头，并返回 access token。"""
-    resp = client.post("/system/auth/login", data={"username": username, "password": password})
-    assert resp.status_code == 200, f"{username} 登录失败: {resp.text}"
-    token = resp.json()["data"]["access_token"]
-    return {"Authorization": f"Bearer {token}"}, token
 
 
 @dataclass
@@ -220,7 +124,7 @@ class Account:
     ov_role: str | None = None
 
 
-async def _make_accounts(session_factory) -> dict:  # noqa: ANN201
+async def _make_accounts(session_factory) -> dict:  # noqa: ANN001, ANN201
     """两个团队 + 三角色账号（带留存 key 密文）+ 一个无团队账号，返回登录信息。"""
     suffix = uuid.uuid4().hex[:8]
 
@@ -278,7 +182,8 @@ async def _make_accounts(session_factory) -> dict:  # noqa: ANN201
         member_b = await _user(
             f"member-b-{suffix}", tenant=tenant_b, ov_role="user", role_code="ov_user", ov_user_id=f"ovu-mb-{suffix}"
         )
-        # 两段式开通形态：有档案行、无团队（tenant_id 为空），指向他人应 403
+        # 本地未开通形态：无档案行（_user 的档案行条件不满足）、无团队（tenant_id 为空）——代看他人应 403
+        # （M10 评审 Minor-2 修正：原注释称「有档案行」，实际 _user 参数全缺省不建 profile 行）
         no_team = await _user(f"noteam-{suffix}", tenant=None, ov_role=None, role_code="ov_user")
 
     info: dict = {
@@ -323,7 +228,7 @@ async def _admin_id(session_factory) -> int:
 
 
 @pytest.fixture
-def db_session(synced_env: ModuleEnv) -> Callable[[], AsyncSession]:
+def db_session(synced_env: ModuleEnv) -> Callable[[], AsyncIterator]:
     """断言用直连会话工厂（调用方自行 ``async with``）。"""
     return synced_env.session_factory
 
@@ -425,89 +330,10 @@ def make_account(synced_env: ModuleEnv) -> Callable[..., Account]:
     return _make
 
 
-# ---------------------------------------------------------------------------
-# OV 传输层记录
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
-def ov_mock() -> dict:
-    """OV transport 缝夹具：holder["handler"] 接管全部 OV 请求。"""
-    holder: dict = {}
-    set_test_transport(httpx.MockTransport(lambda req: holder["handler"](req)))
-    yield holder
-
-
-@pytest.fixture
-def ov_calls(ov_mock) -> dict:
-    """记录全部 OV 请求；responses 队列可预置 (status, json) 或 httpx.Response。
-
-    每个 call 记录 method / path / query（解析成 dict）/ body（JSON）/ headers。
-    """
-    calls: list[dict] = []
-    responses: list = []
-
-    def _handler(req: httpx.Request) -> httpx.Response:
-        from urllib.parse import parse_qsl
-
-        body = None
-        if req.content:
-            try:
-                body = json.loads(req.content)
-            except Exception:  # noqa: BLE001 - 测试记录容错
-                body = req.content.decode("utf-8", errors="replace")
-        calls.append(
-            {
-                "method": req.method,
-                "path": req.url.path,
-                "query": dict(parse_qsl(req.url.query.decode())),
-                "body": body,
-                "authorization": req.headers.get("authorization", ""),
-                "account": req.headers.get("x-openviking-account", ""),
-                "user": req.headers.get("x-openviking-user", ""),
-            }
-        )
-        if responses:
-            item = responses.pop(0)
-            return item if isinstance(item, httpx.Response) else httpx.Response(item[0], json=item[1])
-        return httpx.Response(200, json={})
-
-    ov_mock["handler"] = _handler
-    return {"calls": calls, "responses": responses}
-
-
-@pytest.fixture
-def make_stream() -> type["TrackingAsyncStream"]:
-    """返回记录分块拉取与关闭状态的测试字节流类（M4 同款）。"""
+def make_stream() -> type[TrackingAsyncStream]:
+    """返回记录分块拉取与关闭状态的测试字节流类（M4 同款；M16 起共享件 ``_ov_support.common`` 提供）。"""
     return TrackingAsyncStream
-
-
-class TrackingAsyncStream(httpx.AsyncByteStream):
-    """记录分块拉取次数与关闭状态的测试字节流，用于断言零整包预缓冲（M4 同款）。"""
-
-    def __init__(
-        self,
-        chunks: list[bytes],
-        *,
-        fail_after: int | None = None,
-        error: Exception | None = None,
-    ) -> None:
-        self._chunks = chunks
-        self._fail_after = fail_after
-        self._error = error
-        self.yielded = 0
-        self.closed = False
-
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        for idx, chunk in enumerate(self._chunks):
-            if self._fail_after is not None and idx >= self._fail_after:
-                assert self._error is not None
-                raise self._error
-            self.yielded += 1
-            yield chunk
-
-    async def aclose(self) -> None:
-        self.closed = True
 
 
 def make_request(path: str = "/ov_browse/content/download", ip: str = "10.9.8.7"):

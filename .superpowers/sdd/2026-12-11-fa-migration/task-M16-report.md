@@ -65,10 +65,17 @@
 | --- | --- | --- | --- | --- |
 | tests/ov_audit | 907353b | 15 passed | 15 passed（-W error 复跑亦 15 passed） | **持平** |
 | tests/ov_overview | 11ce10e | 32 passed | 32 passed（-W error 复跑亦 32 passed） | **持平** |
-| tests/ov_rbac | （本提交） | 42 passed | 42 passed（-W error 复跑亦 42 passed） | **持平** |
+| tests/ov_rbac | （上一提交） | 42 passed | 42 passed（-W error 复跑亦 42 passed） | **持平** |
+| tests/ov_browse | （本提交） | 121 passed | 121 passed（-W error 复跑亦 121 passed） | **持平** |
 
-注：ov_rbac 原 conftest 的 `_login` helper 无任何使用点（test_m9_endpoint_matrix.py:180 的
+注 1：ov_rbac 原 conftest 的 `_login` helper 无任何使用点（test_m9_endpoint_matrix.py:180 的
 `_login` 是测试文件自己的局部函数），换装按死代码剔除，re-export 面以 `__all__` 固定。
+注 2：ov_browse 换装顺带修正 M10 评审 Minor-2 注释矛盾（no_team 账号实际不建 profile 行，
+`_user` 档案行条件不满足；原注释称「有档案行」），并留档于 conftest 注释。
+注 3：全量双跑基线在后台与换装并行完成——plain 跑的收集阶段在首次换装前结束，1275 =
+72be703 干净树原值（简报 1243 为控制器在 bcc8c54+M10 的数字，+32 来自其后合入的
+optional-tenant 等批次，简报 §5 预告以实测为准）；-W error 跑时 smoke 4 例已存在（+4）。
+换装零计数变化，收尾全量预期 = 1279 passed / 103 skipped。
 
 ## §4 三项裁定
 
