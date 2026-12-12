@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    CliGuideCard: typeof import('./../views/ov/credential/components/CliGuideCard.vue')['default']
     CreateTenantModal: typeof import('./../views/ov/tenant/components/CreateTenantModal.vue')['default']
     DeleteTenantModal: typeof import('./../views/ov/tenant/components/DeleteTenantModal.vue')['default']
     DictDataPanel: typeof import('./../views/module_system/dict/components/DictDataPanel.vue')['default']
@@ -205,9 +206,13 @@ declare module 'vue' {
     FaWorkbench: typeof import('./../components/containers/fa-workbench/index.vue')['default']
     FaWorkTab: typeof import('./../layouts/fa-work-tab/index.vue')['default']
     JsonDrawer: typeof import('./../views/ov/tenant/components/JsonDrawer.vue')['default']
+    JsonPreDrawer: typeof import('./../views/ov/audit/components/JsonPreDrawer.vue')['default']
     Layouts: typeof import('./../layouts/index.vue')['default']
+    LocalAuditSection: typeof import('./../views/ov/audit/components/LocalAuditSection.vue')['default']
+    OvAuditSection: typeof import('./../views/ov/audit/components/OvAuditSection.vue')['default']
     ParamFieldCard: typeof import('./../views/module_system/params/components/ParamFieldCard.vue')['default']
     ParamTabPane: typeof import('./../views/module_system/params/components/ParamTabPane.vue')['default']
+    RegenerateOwnKeyDialog: typeof import('./../views/ov/credential/components/RegenerateOwnKeyDialog.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SyncReportModal: typeof import('./../views/ov/tenant/components/SyncReportModal.vue')['default']
