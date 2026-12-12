@@ -3,7 +3,9 @@
 设计约定：
 - HTTP 语义只由 ``RET.code → HTTP status``（``core/exceptions.py`` 的映射表）决定；
 - 业务代码只传 ``code``；意外异常不在业务代码里包装，交给全局处理器映射为 5xx；
-- 除 ``core/exceptions.py``（映射表与逃生口）外，``app/`` 下不得再出现 ``status_code=`` 传参。
+- 除 ``core/exceptions.py``（映射表与逃生口）外，``app/`` 下不得再出现 ``status_code=`` 传参；
+  唯一的另一处例外是 ``plugin/module_ov_openviking/errors.py`` 里的 ``openviking_error_handler``
+  （OpenViking 上游 HTTP 状态 → 错误信封的映射处，函数级豁免）。
 
 本文件既锁语义（400/401/403/404/500），也加静态护栏防回潮。
 """
@@ -24,21 +26,39 @@ from app.core.logger import logger
 _APP_DIR = pathlib.Path(__file__).resolve().parent.parent / "app"
 _EXCEPTIONS_FILE = _APP_DIR / "core" / "exceptions.py"
 _STATUS_KWARG = "status_code="
-# 唯一允许的例外：FastAPI 路由装饰器的框架参数（如 @Router.post(..., status_code=201)），
+# 第一类例外：FastAPI 路由装饰器的框架参数（如 @Router.post(..., status_code=201)），
 # 与「业务错误码 → HTTP 语义」无关；去掉它会改变创建类接口的 HTTP 语义（201→200），故白名单放行。
 _ROUTE_DECORATOR_LINE = re.compile(r"^\s*@\w+\.(get|post|put|patch|delete|head|options)\(")
+# 第二类例外（函数级）：OpenViking 上游异常处理器。DEC-028 把处理器放在插件包里，作用与 core/exceptions.py 相同——
+# 把上游 HTTP 状态映射进错误信封（状态取自 OV 的响应，没有对应的 RET 业务码可传）。豁免只到 openviking_error_handler
+# 这个函数：该文件的其余代码与所有其他插件代码里出现 status_code= 传参，照样被本护栏拦下。
+_OV_ERROR_HANDLER_FILE = _APP_DIR / "plugin" / "module_ov_openviking" / "errors.py"
+_OV_ERROR_HANDLER_FUNCTION = "openviking_error_handler"
 
 
 # ── 1) 静态护栏：业务代码不得显式传 status_code ───────────────────────────────
 
 
+def _exception_handler_lines(path: pathlib.Path) -> set[int]:
+    """OV 异常处理器函数所占的行号（函数级豁免的范围）。"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return {
+        lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef) and node.name == _OV_ERROR_HANDLER_FUNCTION
+        for lineno in range(node.lineno, node.end_lineno + 1)
+    }
+
+
 def test_no_explicit_status_code_in_business_code() -> None:
-    """app/ 下（除 core/exceptions.py）不得出现 status_code= 传参。"""
+    """app/ 下（除 core/exceptions.py 与 OV 异常处理器函数）不得出现 status_code= 传参。"""
     violations: list[str] = []
     allowed: list[str] = []
+    handler_allowed: list[str] = []
     for path in sorted(_APP_DIR.rglob("*.py")):
         if path == _EXCEPTIONS_FILE:
             continue
+        exempt_lines = _exception_handler_lines(path) if path == _OV_ERROR_HANDLER_FILE else set()
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if _STATUS_KWARG not in line:
                 continue
@@ -46,9 +66,23 @@ def test_no_explicit_status_code_in_business_code() -> None:
             if _ROUTE_DECORATOR_LINE.match(line):
                 allowed.append(record)  # FastAPI 路由装饰器参数（框架语义，非业务错误码）
                 continue
+            if lineno in exempt_lines:
+                handler_allowed.append(record)  # OV 异常处理器：上游 HTTP 状态 → 错误信封
+                continue
             violations.append(record)
     assert violations == [], f"业务代码出现显式 status_code 传参（应改为 code=... 或 CustomException.internal）：{violations}"
     assert allowed, "白名单为空：若路由装饰器写法变化请同步更新本测试"
+    assert handler_allowed, "OV 异常处理器应显式决定 HTTP 状态：若写法变化请同步更新本测试"
+
+
+def test_ov_handler_exemption_is_function_scoped() -> None:
+    """OV 豁免只覆盖 openviking_error_handler 函数体：同文件的其余代码（如注册函数）不在豁免内。"""
+    lines = _exception_handler_lines(_OV_ERROR_HANDLER_FILE)
+    source = _OV_ERROR_HANDLER_FILE.read_text(encoding="utf-8").splitlines()
+    assert lines, "豁免范围为空"
+    register_def = next(i for i, line in enumerate(source, 1) if line.startswith("def register_openviking_errors"))
+    assert register_def not in lines
+    assert max(lines) < register_def  # 豁免整体位于注册函数之前
 
 
 def test_no_custom_exception_passes_status_code() -> None:

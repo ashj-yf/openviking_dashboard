@@ -83,6 +83,10 @@ def register_middlewares(app: FastAPI) -> None:
 
 def register_exceptions(app: FastAPI) -> None:
     handle_exception(app)
+    # OV 插件的异常处理器（DEC-028）：core 不得在模块顶层依赖插件，故在函数内延迟导入
+    from app.plugin.module_ov_openviking.errors import register_openviking_errors
+
+    register_openviking_errors(app)
 
 
 def register_routers(app: FastAPI) -> None:
