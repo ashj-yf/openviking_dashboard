@@ -98,3 +98,56 @@ def test_iter_api_routes_expands_included_router() -> None:
     assert "/api/items/{item_id}" in found
     route = found["/api/items/{item_id}"]
     assert route.path == "/items/{item_id}"
+
+
+def test_package_conftest_bindings() -> None:
+    """各包 conftest 的共享件绑定与 re-export 名存在（fixture 按绑定名注册，注册本身由包级回归验证）。"""
+    import sys
+
+    import ov_audit.conftest as audit_cf  # noqa: PLC0415 - smoke 内动态对照
+    import ov_browse.conftest as browse_cf
+    import ov_credential.conftest as cred_cf
+    import ov_domain.conftest as domain_cf
+    import ov_overview.conftest as overview_cf
+    import ov_rbac.conftest as rbac_cf
+    import ov_user.conftest as user_cf
+
+    def _is_fixture(obj) -> bool:  # noqa: ANN001
+        return type(obj).__name__ == "FixtureFunctionDefinition"
+
+    # 七包共同：传输沙箱 + root key 钉死（工厂生成）均为 fixture 对象
+    for cf in (audit_cf, browse_cf, cred_cf, domain_cf, overview_cf, rbac_cf, user_cf):
+        assert _is_fixture(cf._ov_transport_sandbox), cf.__name__
+        assert _is_fixture(cf._pin_ov_root_key), cf.__name__
+        assert cf.TEST_ROOT_KEY.startswith("ov-"), cf.__name__
+
+    # 包特定 autouse：B 形 scan 补齐（三包）与 A 形 scan 补齐（两包）、根 client 单例沙箱（A 类三包）
+    for cf in (audit_cf, overview_cf, rbac_cf):
+        assert _is_fixture(cf._mock_redis_scan_support), cf.__name__
+    for cf in (cred_cf, user_cf):
+        assert _is_fixture(cf._mock_redis_scan_support), cf.__name__
+    for cf in (cred_cf, domain_cf, user_cf):
+        assert _is_fixture(cf._ov_root_client_sandbox), cf.__name__
+
+    # A 类共享夹具按包绑定
+    for cf in (cred_cf, domain_cf, user_cf):
+        for name in ("db", "ov_mock", "ov_calls", "make_tenant", "make_user", "login_headers"):
+            assert _is_fixture(getattr(cf, name)), (cf.__name__, name)
+    for cf in (cred_cf, user_cf):
+        for name in ("auth_factory", "env_admin_username"):
+            assert _is_fixture(getattr(cf, name)), (cf.__name__, name)
+
+    # B 类隔离环境与 re-export 面（测试文件跨模块 import 的名字）
+    for cf in (overview_cf, rbac_cf, browse_cf):
+        assert _is_fixture(getattr(cf, "synced_env")), cf.__name__
+    assert _is_fixture(audit_cf.audit_env)
+    assert _is_fixture(rbac_cf.seeded_env)
+    for cf in (rbac_cf, browse_cf):
+        assert callable(cf._login_raw)
+    assert callable(rbac_cf._make_accounts)
+    assert callable(rbac_cf.iter_api_routes)
+    assert callable(overview_cf._build_app)
+    assert audit_cf.AuditEnv.__name__ == "ModuleEnv"
+
+    # C 类 ov_openviking 零改动：不得出现 _ov_support 依赖
+    assert all(not name.startswith("_ov_support") for name in sys.modules if "ov_openviking" in name and name.endswith("conftest"))

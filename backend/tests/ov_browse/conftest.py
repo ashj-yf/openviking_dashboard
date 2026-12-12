@@ -22,7 +22,7 @@
 import asyncio
 import gc
 import uuid
-from collections.abc import AsyncIterator, Callable, Generator
+from collections.abc import AsyncSession, Callable, Generator
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,9 +36,6 @@ from _ov_support.b_support import (
 )
 from _ov_support.b_support import (
     login_raw as _login_raw,
-)
-from _ov_support.b_support import (
-    mock_redis_scan_support_isolated as _mock_redis_scan_support,
 )
 from _ov_support.common import TrackingAsyncStream, _ov_transport_sandbox, make_pin_ov_root_key
 from fastapi.testclient import TestClient
@@ -60,7 +57,6 @@ __all__ = [
     "_assert_no_leaked_ov_clients",
     "_login_raw",
     "_make_accounts",
-    "_mock_redis_scan_support",
     "_ov_transport_sandbox",
     "_pin_ov_root_key",
     "accounts",
@@ -228,7 +224,7 @@ async def _admin_id(session_factory) -> int:
 
 
 @pytest.fixture
-def db_session(synced_env: ModuleEnv) -> Callable[[], AsyncIterator]:
+def db_session(synced_env: ModuleEnv) -> Callable[[], AsyncSession]:
     """断言用直连会话工厂（调用方自行 ``async with``）。"""
     return synced_env.session_factory
 
