@@ -64,9 +64,12 @@ if _TEST_DB_TYPE == "postgres":
     settings.DATABASE_NAME = os.environ["DATABASE_NAME"]
 else:
     settings.DATABASE_NAME = _TEST_DB_PATH
-    # SQLite 单写者锁等待上限调小：上游"请求事务内嵌套写 + 响应后操作日志后台写"会撞上本请求未提交的写锁
-    # 并等满该时长后才失败，沿用默认值会让每个写请求多等数秒
-    settings.SQLITE_BUSY_TIMEOUT_MS = 100
+    # SQLite busy_timeout 回调为默认 500ms（M3b 评审转来的评估结论）：当初压到 100ms 的理由——
+    # 操作日志在请求事务内嵌套写、撞上本请求未提交的写锁并等满整段 busy_timeout——已随 M3b.3
+    # （操作日志改在事务提交后落库）消失；仍存在的登录日志嵌套写（零改动区，SQLite 已知不落库、
+    # 只告警）每处登录多等约 400ms，SQLite 模式全量约 9 处登录、估算多 ~3.6s（全量 ~60s 量级，可忽略）；
+    # 计时守卫用的是相对断言（elapsed < SQLITE_BUSY_TIMEOUT_MS），不受取值影响。
+    # 不显式赋值：直接继承 Settings 默认值，测试与生产行为一致。
 settings.POOL_SIZE = 1
 settings.MAX_OVERFLOW = 1
 settings.CAPTCHA_ENABLE = False  # 测试环境关闭验证码
