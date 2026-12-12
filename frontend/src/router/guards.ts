@@ -18,6 +18,8 @@ import { MenuProcessor } from "./MenuProcessor";
 import { NProgress } from "@utils/ui";
 import { Auth } from "@utils/auth";
 import { isHttpError, ApiStatus } from "@utils/http";
+import { resolveRoleHomePath } from "@utils/role-home";
+import { OV_VIEW_PATHS } from "@/views/ov";
 import { refreshState } from "./refresh";
 import { getMainScrollEl } from "@/hooks/core/useCommon";
 
@@ -64,6 +66,41 @@ function isMustChangePasswordExemptPath(path: string): boolean {
  */
 function isOvMeLoadExemptPath(path: string): boolean {
   return isMustChangePasswordExemptPath(path) || isAnonymousPublicPath(path);
+}
+
+// ──────── 已知 OV 页面路径（M15a.2 无权限 403 门禁的判定集） ────────
+
+/** OV 页面路径全集（含动态参数形态），来自视图目录约定的唯一键 */
+const OV_PAGE_EXACT_PATHS = new Set<string>();
+const OV_PAGE_PARAM_PATTERNS: string[] = [];
+for (const pagePath of Object.keys(OV_VIEW_PATHS)) {
+  if (pagePath.includes(":")) OV_PAGE_PARAM_PATTERNS.push(pagePath);
+  else OV_PAGE_EXACT_PATHS.add(pagePath);
+}
+
+/**
+ * 目标路径是否为已知 OV 页面：这些页面的路由由菜单下发（无权限即不注册），
+ * 越权直接 URL 访问按现网口径送 /403（而非 404）。
+ */
+function isKnownOvPagePath(path: string): boolean {
+  if (OV_PAGE_EXACT_PATHS.has(path)) return true;
+  return OV_PAGE_PARAM_PATTERNS.some((pattern) =>
+    RoutePermissionValidator.isDynamicRouteMatch(path, pattern)
+  );
+}
+
+/**
+ * OV 页面无权限门禁（M15a.2；现网 RequireRole / RequirePermission 的 FA 等价层）：
+ * 已知 OV 页面路径且当前用户菜单中没有该路由（菜单即权限：后端按角色下发）→ /403。
+ * 纯函数，便于单测。
+ */
+export function resolveNoPermissionRedirect(
+  targetPath: string,
+  menuList: AppRouteRecord[]
+): string | undefined {
+  if (!isKnownOvPagePath(targetPath)) return undefined;
+  if (RoutePermissionValidator.hasPermission(targetPath, menuList)) return undefined;
+  return "/403";
 }
 
 /**
@@ -153,12 +190,14 @@ export function setupBeforeEachGuard(routerInstance: Router): void {
     }
 
     // 已登录访问登录页 → 跳转首页；
-    // 但 OV 身份认证类加载失败（401/403）时放行登录页，避免 /login ↔ /home 循环重定向
+    // 但 OV 身份认证类加载失败（401/403）时放行登录页，避免 /login ↔ /home 循环重定向。
+    // 首页重定向交给 `/` 分支按角色解析（M15a.2）：此分支时点 OV 身份可能尚未加载
+    // （登录页是豁免路径），重定向到 `/` 会先触发 loadOvMe 再落角色首页。
     if (isLoginRoute(to)) {
       if (refreshState.ovMeLoadFailed) {
         return true;
       }
-      return { path: HOME_PAGE_PATH, replace: true };
+      return { path: "/", replace: true };
     }
 
     // 路由初始化失败 → 跳转 500
@@ -182,9 +221,17 @@ export function setupBeforeEachGuard(routerInstance: Router): void {
       }
     }
 
-    // 访问根路径 → 跳转首页
+    // 无权限 403 门禁（M15a.2）：已知 OV 页面 + 当前菜单无此路由 → /403；
+    // 未知路径不在此拦截，交由 catch-all 404（页面不存在）承接
+    const noPermissionRedirect = resolveNoPermissionRedirect(to.path, useMenuStore().menuList);
+    if (noPermissionRedirect) {
+      console.warn(`[路由守卫] 无权限访问: ${to.path}，重定向至 ${noPermissionRedirect}`);
+      return noPermissionRedirect;
+    }
+
+    // 访问根路径 → 按角色跳转首页（M15a.2；现网 HomeRedirect → homePathFor 的 parity）
     if (to.path === "/") {
-      return { path: HOME_PAGE_PATH, replace: true };
+      return { path: resolveRoleHomePath(useUserStore().ovMe?.role), replace: true };
     }
   });
 }
@@ -237,20 +284,12 @@ async function handleDynamicRoutes(
     // 保存 iframe 路由到 sessionStorage（F5 刷新恢复）
     IframeRouteManager.getInstance().save();
 
-    // 校验目标路由是否有权限
-    const { path: safePath, hasPermission } = RoutePermissionValidator.validatePath(
-      to.path,
-      menuList,
-      HOME_PAGE_PATH
-    );
-
-    if (!hasPermission) {
-      console.warn(`[路由守卫] 无权限访问: ${to.path}，重定向至首页`);
-    }
-
-    // 权限检查后跳转到安全路径
-    if (safePath !== to.path) {
-      return { path: safePath, replace: true };
+    // 校验目标路由是否有权限（M15a.2 现网口径：无权限访问已知 OV 页面 → /403；
+    // 未知路径不再回退首页，交由 catch-all 404「页面不存在」承接）
+    const hasPermission = RoutePermissionValidator.hasPermission(to.path, menuList);
+    if (!hasPermission && isKnownOvPagePath(to.path)) {
+      console.warn(`[路由守卫] 无权限访问: ${to.path}，重定向至 /403`);
+      return "/403";
     }
 
     return undefined;
@@ -357,22 +396,6 @@ export class RoutePermissionValidator {
       .replace(/:([^/]+)/g, "[^/]+")
       .replace(/\\\*/g, ".*");
     return new RegExp(`^${pattern}$`).test(targetPath);
-  }
-
-  /**
-   * 路径校验入口
-   * - 有权 → 返回原路径
-   * - 无权 → 返回首页
-   */
-  static validatePath(
-    targetPath: string,
-    menuList: AppRouteRecord[],
-    homePath: string = "/"
-  ): { path: string; hasPermission: boolean } {
-    const hasPermission = this.hasPermission(targetPath, menuList);
-    return hasPermission
-      ? { path: targetPath, hasPermission: true }
-      : { path: homePath, hasPermission: false };
   }
 }
 
