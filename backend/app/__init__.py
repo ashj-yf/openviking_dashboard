@@ -33,9 +33,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
     logger.info(f"✅ {settings.DATABASE_TYPE} 连接初始化完成")
 
     # .env 超管同步紧随数据库初始化：种子账号落库后，按配置创建或刷新超管并（生产环境）停用种子账号
-    from app.scripts.ov_bootstrap import sync_env_admin
+    from app.scripts.ov_bootstrap import sync_env_admin, sync_ov_rbac_on_startup
 
     await sync_env_admin()
+
+    # OV 三角色权限矩阵与菜单行的启动对账（M9 / DEC-037）：种子只在空库导入一次，
+    # 已有库靠这里补齐 19 个 ov:* 权限点、两个 OV 角色及其授权（只补不删）
+    await sync_ov_rbac_on_startup()
 
     # OV 管理面客户端是应用级单例（M5.5）：启动时创建一次放 app.state 上，整个进程复用；
     # 未配置 OPENVIKING_ROOT_KEY 时跳过（相关接口在请求期按 503 拒绝）

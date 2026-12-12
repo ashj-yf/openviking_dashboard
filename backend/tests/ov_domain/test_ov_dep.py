@@ -91,6 +91,7 @@ async def test_lifespan_creates_root_client_and_closes_shared_clients_on_shutdow
         patch("app.validate_settings"),
         patch("app.scripts.initialize.InitializeData.init_db", new=_init_db),
         patch("app.scripts.ov_bootstrap.sync_env_admin", new=_sync_env_admin),
+        patch("app.scripts.ov_bootstrap.sync_ov_rbac_on_startup", new=AsyncMock()),
         patch("app.core.redis_crud.redis_connect", new=AsyncMock()),
         patch("app.modules.system.params.service.ParamsService.init_cache", new=AsyncMock()),
         patch("app.modules.system.dict.service.DictDataService.init_cache", new=AsyncMock()),

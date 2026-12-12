@@ -12,6 +12,8 @@ async def test_lifespan_start_stop() -> None:
     app = SimpleNamespace(state=SimpleNamespace(redis=object()))
     with patch("app.validate_settings"), \
          patch("app.scripts.initialize.InitializeData.init_db", new=AsyncMock()), \
+         patch("app.scripts.ov_bootstrap.sync_env_admin", new=AsyncMock()), \
+         patch("app.scripts.ov_bootstrap.sync_ov_rbac_on_startup", new=AsyncMock()), \
          patch("app.core.redis_crud.redis_connect", new=AsyncMock()), \
          patch("app.modules.system.params.service.ParamsService.init_cache", new=AsyncMock()), \
          patch("app.modules.system.dict.service.DictDataService.init_cache", new=AsyncMock()), \

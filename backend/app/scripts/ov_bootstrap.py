@@ -138,3 +138,16 @@ async def ensure_env_admin_profile(db: AsyncSession, user_id: int) -> bool:
         return False
     db.add(OVUserProfile(user_id=user_id, must_change_password=False))
     return True
+
+
+async def sync_ov_rbac_on_startup() -> None:
+    """启动对账 OV 三角色权限矩阵与菜单行（M9 / DEC-037），在启动序列里跟在 ``sync_env_admin`` 之后。
+
+    FA 的种子只在空表导入一次，已有库不会拿到 19 个 ``ov:*`` 权限点与两个 OV 角色——
+    所以每次启动都要对账一次：只补不删、只修结构字段（DEC-037），管理员在界面上的调整
+    不会被覆盖。汇总日志由 :func:`app.plugin.ov_rbac.sync_ov_rbac` 打一行。
+    """
+    from app.plugin.ov_rbac import sync_ov_rbac  # 延迟导入：插件按需加载
+
+    async with async_db_session() as db, db.begin():
+        await sync_ov_rbac(db)
