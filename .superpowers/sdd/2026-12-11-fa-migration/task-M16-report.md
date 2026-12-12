@@ -1,6 +1,6 @@
 # Task M16 报告：后端测试 fixture 重建（共享测试基建提炼）
 
-> 状态：**进行中（草稿）** —— 逐包换装前基线陆续落盘本文件，换装提交前先更新本节。
+> 状态：**DONE** —— 七包换装全部持平，SQLite 双跑全量、ruff 双口径、PG 七包门禁全绿。
 
 ## §0 状态与基点
 
@@ -184,11 +184,45 @@ optional-tenant 等批次，简报 §5 预告以实测为准）；-W error 跑�
 
 ### PG 专项（七包全量，容器 ovfa-dev-pg，m16 库每包 drop/recreate）
 
-（运行中，跑完粘贴）
+执行方式说明：首跑以后台任务执行至 ov_rbac 时被系统因内存压力回收（会话空闲期后台 shell
+回收机制，非命令故障）——已完成 ov_audit / ov_overview 两包；剩余五包改前台逐包续跑，
+每包先 `DROP DATABASE IF EXISTS m16; CREATE DATABASE m16;` 再跑。
+
+```
+===== PG ov_audit      (fresh m16 DB) ===== 15 passed in 8.01s
+===== PG ov_overview   (fresh m16 DB) ===== 32 passed in 26.66s
+===== PG ov_rbac       (fresh m16 DB) ===== 42 passed in 49.67s
+===== PG ov_browse     (fresh m16 DB) ===== 121 passed in 87.86s (0:01:27)
+===== PG ov_domain     (fresh m16 DB) ===== 79 passed in 29.81s
+===== PG ov_user       (fresh m16 DB) ===== 99 passed in 84.85s (0:01:24)
+===== PG ov_credential (fresh m16 DB) ===== 25 passed in 23.52s
+```
+
+七包合计 **413 例全绿**，与 SQLite 逐包基线完全持平（79/99/25/42/15/32/121）；
+M9 的 stamp-head 纪律与 M2g 的 NullPool 经共享件原样保留，PG 多模块 drop_all/create_all
+重建隔离在 ov_browse（10+ 模块）上验证充分。
 
 ## §6 非阻塞关切 / 遗留
 
-（收尾时填写）
+1. **全量基线数字口径**：简报 §5 的 1243 是控制器在 bcc8c54+M10 集成层的数字；本任务基点
+   72be703 实测干净树全量为 1275（+32 来自其后合入的 optional-tenant-user-creation 等批次）。
+   逐包数字与简报完全一致，全量以实测为对账基准（简报 §5 预告「以你实测值为准」）。
+2. **换装前全量双跑的并行性说明**：后台全量基线与换装写入并行完成——plain 跑的收集阶段
+   在首次换装前结束（1275 = 干净树值），-W error 跑时 smoke 已存在（+4）；该解读与
+   收集数 1383 = 1280 + 103 的核算互证，且逐包基线均在任何写入前独立完成、与简报逐包数字
+   全一致，对账可信。
+3. **ov_rbac `_login` 死代码剔除**：原 conftest 定义无任何使用点（test_m9_endpoint_matrix.py:180
+   的 `_login` 是测试文件自己的局部函数），换装未保留该绑定，已在 §3 注明。
+4. **TrackingAsyncStream 双拷贝存留**：ov_openviking（C 类零改动纪律）与 `_ov_support/common`
+   各一份——单一事实源理想让位于零改动红线，BLUEPRINT §4 已记录。
+5. **中途两处自违并已修正**（各自独立提交留痕）：ov_browse 误绑 scan 补齐夹具（原包无此
+   夹具，967debe 回退）；db_session 注解的 AsyncSession 误从 collections.abc 导入致一次
+   全量收集失败（f102895 修正）。
+6. **PG m16 库终态**留在容器中（最后一包 ov_credential 的 drop_all 后空表状态），控制器可
+   自行清理：`docker exec ovfa-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m16;"`。
+7. **`open_isolated_env` 的 sync 时序归一**：ov_browse 原版在建 app 之后 sync，共享件统一为
+   bootstrap 后、建 app 前 sync（overview/audit 原版时序）——create_app 不读库、lifespan 已
+   替换，无可观察语义差（BLUEPRINT §2.3 记录）。
 
 ## §7 「不值得提炼」清单
 
