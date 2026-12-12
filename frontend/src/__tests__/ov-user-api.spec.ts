@@ -13,7 +13,7 @@ vi.mock("@utils", () => ({
   request: mocks.request,
 }));
 
-import OVUserAPI from "@/api/ov/user";
+import OVUserAPI, { OVUserAPI as OVUserAPIModule } from "@/api/ov/user";
 
 describe("OVUserAPI — GET /ov_user/me", () => {
   beforeEach(() => {
@@ -89,5 +89,249 @@ describe("OVUserAPI — POST /ov_user/change-password", () => {
 
     const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
     expect(config.showSuccessMessage).toBe(false);
+  });
+});
+
+// ────────────── 管理端十端点（契约对账表 #16–#25） ──────────────
+
+const OK_ENVELOPE = { code: 0, msg: "成功", data: null, status_code: 200, success: true };
+
+describe("OVUserAPI — GET /ov_user（用户列表，#16）", () => {
+  beforeEach(() => {
+    mocks.request.mockReset();
+    mocks.request.mockResolvedValue({ data: OK_ENVELOPE });
+  });
+
+  it("平台管理员筛选：tenant_id 与 keyword 以 query 参数携带", async () => {
+    await OVUserAPI.list({ tenant_id: 1, keyword: "alice" });
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user");
+    expect(config.method).toBe("get");
+    expect(config.params).toEqual({ tenant_id: 1, keyword: "alice" });
+  });
+
+  it("team_admin 视角不发送 tenant_id，keyword 为空时不携带空参数", async () => {
+    await OVUserAPI.list({ tenant_id: null, keyword: "" });
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.params).toBeUndefined();
+  });
+
+  it("仅关键字筛选：keyword 以 query 携带", async () => {
+    await OVUserAPI.list({ keyword: "carol" });
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.params).toEqual({ keyword: "carol" });
+  });
+});
+
+describe("OVUserAPI — POST /ov_user（开通用户，#17）", () => {
+  beforeEach(() => {
+    mocks.request.mockReset();
+    mocks.request.mockResolvedValue({ data: OK_ENVELOPE });
+  });
+
+  it("以 POST 请求 /ov_user，请求体放 body（成功 HTTP 201，信封由调用方读取）", async () => {
+    await OVUserAPI.create({
+      username: "dave",
+      password: "Dave#202600",
+      tenant_id: 1,
+      ov_user_id: "dave",
+      role: "user",
+    });
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user");
+    expect(config.method).toBe("post");
+    expect(config.data).toEqual({
+      username: "dave",
+      password: "Dave#202600",
+      tenant_id: 1,
+      ov_user_id: "dave",
+      role: "user",
+    });
+    expect(config.showSuccessMessage).toBe(false);
+    expect(config.showErrorMessage).toBe(false);
+  });
+});
+
+describe("OVUserAPI — POST /ov_user/{id}/provision（未开通用户开通，#18）", () => {
+  beforeEach(() => {
+    mocks.request.mockReset();
+    mocks.request.mockResolvedValue({ data: OK_ENVELOPE });
+  });
+
+  it("以 POST 请求 /ov_user/{id}/provision，路径携带 user_id，请求体含 tenant_id/role/ov_user_id", async () => {
+    await OVUserAPI.provision(21, {
+      tenant_id: 1,
+      role: "team_admin",
+      ov_user_id: "ldapguy-ov",
+    });
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user/21/provision");
+    expect(config.method).toBe("post");
+    expect(config.data).toEqual({ tenant_id: 1, role: "team_admin", ov_user_id: "ldapguy-ov" });
+  });
+});
+
+describe("OVUserAPI — PATCH /ov_user/{id}/role（角色变更，#19）", () => {
+  beforeEach(() => {
+    mocks.request.mockReset();
+    mocks.request.mockResolvedValue({ data: OK_ENVELOPE });
+  });
+
+  it("以 PATCH 请求 /ov_user/{id}/role，请求体仅含 role", async () => {
+    await OVUserAPI.setRole(3, "team_admin");
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user/3/role");
+    expect(config.method).toBe("patch");
+    expect(config.data).toEqual({ role: "team_admin" });
+    expect(config.showSuccessMessage).toBe(false);
+    expect(config.showErrorMessage).toBe(false);
+  });
+});
+
+describe("OVUserAPI — POST /ov_user/{id}/reset-password（重置密码，#20）", () => {
+  beforeEach(() => {
+    mocks.request.mockReset();
+    mocks.request.mockResolvedValue({ data: OK_ENVELOPE });
+  });
+
+  it("请求体含 new_password / regenerate_key / seed（联动重签口径）", async () => {
+    await OVUserAPI.resetPassword(3, {
+      new_password: "Alice#202611",
+      regenerate_key: true,
+      seed: "seed-1",
+    });
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user/3/reset-password");
+    expect(config.method).toBe("post");
+    expect(config.data).toEqual({
+      new_password: "Alice#202611",
+      regenerate_key: true,
+      seed: "seed-1",
+    });
+    // 口令纪律：不落全局提示（页面就地处理），也不写日志/存储
+    expect(config.showSuccessMessage).toBe(false);
+    expect(config.showErrorMessage).toBe(false);
+  });
+});
+
+describe("OVUserAPI — POST /ov_user/{id}/disable 与 /enable（停用/启用，#21/#22）", () => {
+  beforeEach(() => {
+    mocks.request.mockReset();
+    mocks.request.mockResolvedValue({ data: OK_ENVELOPE });
+  });
+
+  it("停用发送 POST /ov_user/{id}/disable，无请求体", async () => {
+    await OVUserAPI.setEnabled(3, false);
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user/3/disable");
+    expect(config.method).toBe("post");
+    expect(config.data).toBeUndefined();
+  });
+
+  it("启用发送 POST /ov_user/{id}/enable，无请求体", async () => {
+    await OVUserAPI.setEnabled(3, true);
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user/3/enable");
+    expect(config.method).toBe("post");
+    expect(config.data).toBeUndefined();
+  });
+});
+
+describe("OVUserAPI — POST /ov_user/{id}/regenerate-key（重签 key，#23）", () => {
+  beforeEach(() => {
+    mocks.request.mockReset();
+    mocks.request.mockResolvedValue({ data: OK_ENVELOPE });
+  });
+
+  it("带 seed 时请求体为 { seed }；无 seed 时显式 { seed: null }（现网口径）", async () => {
+    await OVUserAPI.regenerateKey(41, "seed-9");
+    let config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user/41/regenerate-key");
+    expect(config.method).toBe("post");
+    expect(config.data).toEqual({ seed: "seed-9" });
+
+    mocks.request.mockClear();
+    await OVUserAPI.regenerateKey(41);
+    config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.data).toEqual({ seed: null });
+  });
+});
+
+describe("OVUserAPI — DELETE /ov_user/{id}（销户，#24）", () => {
+  beforeEach(() => {
+    mocks.request.mockReset();
+    mocks.request.mockResolvedValue({ data: OK_ENVELOPE });
+  });
+
+  it("以 DELETE 请求 /ov_user/{id}，成功 HTTP 200（原 204）", async () => {
+    await OVUserAPI.remove(8);
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user/8");
+    expect(config.method).toBe("delete");
+    expect(config.showSuccessMessage).toBe(false);
+    expect(config.showErrorMessage).toBe(false);
+  });
+});
+
+describe("OVUserAPI — POST /ov_user/{id}/sync（只读校准，#25）", () => {
+  beforeEach(() => {
+    mocks.request.mockReset();
+    mocks.request.mockResolvedValue({
+      data: {
+        code: 0,
+        msg: "成功",
+        data: {
+          account_id: "acme",
+          ov_user_id: "alice",
+          ov_exists: true,
+          local_ov_role: "user",
+          ov_role: "user",
+          consistent: true,
+        },
+        status_code: 200,
+        success: true,
+      },
+    });
+  });
+
+  it("以 POST 请求 /ov_user/{id}/sync，返回校准报告信封", async () => {
+    const response = await OVUserAPI.sync(3);
+
+    const config = mocks.request.mock.calls[0]![0] as Record<string, unknown>;
+    expect(config.url).toBe("/ov_user/3/sync");
+    expect(config.method).toBe("post");
+    expect(response.data.data?.consistent).toBe(true);
+    expect(response.data.data?.ov_exists).toBe(true);
+  });
+});
+
+describe("OVUserAPI — 管理端方法命名与默认导出", () => {
+  it("导出十个管理端方法（对账表 #16–#25），与默认导出同源", () => {
+    const names = [
+      "list",
+      "create",
+      "provision",
+      "setRole",
+      "resetPassword",
+      "setEnabled",
+      "regenerateKey",
+      "remove",
+      "sync",
+    ];
+    for (const name of names) {
+      expect(typeof (OVUserAPI as Record<string, unknown>)[name]).toBe("function");
+      expect(typeof (OVUserAPIModule as Record<string, unknown>)[name]).toBe("function");
+    }
+    expect(OVUserAPIModule).toBe(OVUserAPI);
   });
 });
