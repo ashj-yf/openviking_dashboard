@@ -55,7 +55,7 @@
 
 授权行实测（`test_sync_first_run_counts_and_links`）：`ov_team_admin` 14 条 = 10 个允许权限点落在 14 行上（`ov:browse:view` ×4 + 9 个独占行 + 1）+ `/browse` 目录行；`ov_user` 6 条 = `/credentials` + browse 四页 + `/browse` 目录。目录行必须授权否则树里孤儿（简报已核）。
 
-经 FA 真实代码路径复验（`test_collect_permissions_matches_matrix_via_real_fa_path` + 真实登录全链路 HTTP 矩阵）：`_collect_permissions` 的集合 = 上述允许集；`_load_menus()` 对 `ov_user` 恰好返回「我的凭证」+「数据看板」目录 + 四个 browse 子页。
+经 FA 真实代码路径复验：`_collect_permissions` 的集合 = 上述允许集（`test_collect_permissions_matches_matrix_via_real_fa_path`，直接驱动 FA 收集函数）+ 真实登录全链路 HTTP 矩阵（`test_http_three_role_matrix`）。侧栏树契约由修复轮 1 补测背书（`test_load_menus_tree_via_real_fa_path`，经 `/system/user/current/info` 真实读路径断言）：`_load_menus()` 对 `ov_user` 恰好返回「我的凭证」页 + 「数据看板」目录 + 四个 browse 子页——首轮报告曾把该句写进「已复验」清单而无测试背书（评审 I-1 指出），已如实修正。
 
 ## 3. 端点–权限点对账结果
 
@@ -164,3 +164,51 @@ $ TEST_DB_TYPE=postgres TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=55433 TEST_DB_USER=p
 ## 8. 测试隔离设计说明（供后续任务复用）
 
 `tests/ov_rbac` 与 `tests/ov_audit` 不复用根 conftest 的 session 级 app：每个测试模块经 `seeded_env` / `audit_env` 夹具获得**独立的应用实例与独立的临时 SQLite 库**（PG 专项跑 `TEST_DB_NAME` 指定的库，每个模块 `drop_all + create_all` 重置），按真实启动顺序「建表 → FA 种子导入（`InitializeData._InitializeData__init_data`）→（按需）`sync_ov_rbac`」；请求会话经 `app.dependency_overrides[db_getter]` 指向本包会话工厂，认证走真实登录（Redis 经根 conftest 的 `Redis.from_url` 全局 patch 缝取 mock）。模块级隔离的原因：种子断言要观察「未对账」状态、对账断言要精确的首次计数，共享 session 级库会互相污染。
+
+## 9. 修复轮 1（评审 `task-M9-review.md`：Needs fixes，1 Important + 4 Minor；7 条自行裁定全部维持）
+
+提交：`8bd968f`（fix1）。§1/§4/§7 的数字是首轮交付的历史记录，本轮后的全量门禁数字见下。
+
+### 9.1 I-1（Important）：`_load_menus()` 树形断言补测 + 报告 §2 表述修正
+
+- 新增 `tests/ov_rbac/test_m9_sync.py::test_load_menus_tree_via_real_fa_path`：对 `ov_user` 会话请求 `/system/user/current/info`（真实读路径，覆盖 `get_current_user` → `UserService._load_menus` → `traversal_to_tree` → `MenuTreeOutSchema` 读校验链全链），断言菜单树恰好是「我的凭证」页（type 2、`ov:credential:view`、无子节点）+「数据看板」目录（type 1、`redirect="/browse/skills"`）下挂四个 browse 子页（按注册表 order 排序、`ov:browse:view`、无按钮节点）——不含系统管理 / 监控 / 任何其他节点；目录行授权缺失导致的子页孤儿化也由此用例拦住。补测首轮即绿（行为与静态推演一致），此后简报 M9.4-2 的侧栏树契约有测试背书。
+- 报告 §2 的「经 FA 真实代码路径复验」一句改为如实表述：权限集合与 HTTP 矩阵本有测试；`_load_menus` 树形断言属修复轮 1 补测（首轮报告该句无测试背书，评审 I-1 指出）。
+
+### 9.2 M-1（Minor）：`sync_ov_rbac` 角色查找的软删除语义修正 + 专项断言
+
+- **对评审处方的实测偏离（需审计裁定）**：处方为「查找补 `is_deleted` 过滤（对齐 `_grant_super_admin_role`）、软删除行不复用」——按此实现后 TDD RED 实测为 `IntegrityError: UNIQUE constraint failed: sys_role.code`（`RoleModel.code` 为含软删除行的全局唯一约束，「过滤后重建同名行」必然撞库）。按处方意图（**授权不得落到不可见角色**）实现为**复活**：按 `code` 全量查找角色行，命中软删除行时 `is_deleted` 置回 False（对齐 `ov_bootstrap` 刷新超管账号的写法），计入新增的 `OVRbacSyncReport.roles_revived`；既有用户绑定与授权行随 id 保留，活跃行照旧不改任何字段（管理员刻意停用角色仍走 `status`，对账不碰）。
+- TDD 证据：修复前对账把软删除行当普通「已存在」行复用（行保持不可见、`roles_revived` 不存在），断言失败；过滤-重建方案撞唯一约束（IntegrityError）；复活方案全绿。
+- 新增 `test_sync_does_not_reuse_soft_deleted_role`（排在本文件最后，改动模块库状态）：软删除活跃 `ov_user` 行 → 重对账 → 断言 `roles_created == 0`、`roles_revived == 1`、`links_added == 0`、`menus_created == 0`，且同一行复活为可见（id 不变）、既有授权原样保留。`test_sync_is_idempotent` 的零计数断言补入 `roles_revived`。
+- `tests/ov_rbac` 现 42 例（40 + 2）。
+
+### 9.3 台账（评审 M-2/M-3/M-4，本轮不修）
+
+- **M-2**：`sys_menu.json` 全文件键序重排（六个字段从 `children` 之后移到之前）——评审逐节点逐字段比对 0 值差异；回排键序会再产生一次全量 diff 噪音，维持现状。后续任务改种子时保持单一序列化形态。
+- **M-3**：HTTP 矩阵「允许」组合的测试强度备注——admin 的 `DELETE /ov_tenant/{tenant_del_id}` 级联清理靶子团队后，部分 `/ov_user/{id}` 操作落到 404，「非权限点拒绝」断言仍成立但业务路径未触达。留给 M10/M11 扩展矩阵时把用户操作靶子与团队删除靶子进一步隔离。
+- **M-4**：对账汇总日志打印四个计数 + 角色编码，简报写「三个计数」——多不打少，不改。本轮新增「复活」计数后日志打五项，同样多不打少。
+
+### 9.4 修复轮门禁输出（全部原样）
+
+```
+$ uv run ruff check app/
+All checks passed!
+$ uv run ruff check tests/ov_rbac tests/ov_audit
+All checks passed!
+
+$ uv run pytest -q tests/ov_rbac tests/ov_audit
+57 passed in 31.24s                                   （55 + 修复轮新增 2 例）
+
+$ uv run pytest -q
+1122 passed, 103 skipped in 192.16s (0:03:12)         （退出码 0；1120 首轮 + 2）
+
+$ uv run pytest -W error -q
+1122 passed, 103 skipped in 192.75s (0:03:12)         （退出码 0，零 warning）
+
+$ docker exec ovfa-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m9;" -c "CREATE DATABASE m9;"
+DROP DATABASE
+CREATE DATABASE
+
+$ TEST_DB_TYPE=postgres TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=55433 TEST_DB_USER=postgres \
+  TEST_DB_PASSWORD=gate TEST_DB_NAME=m9 uv run pytest -q tests/ov_rbac tests/ov_audit tests/ov_user tests/ov_credential
+181 passed in 161.52s (0:02:41)                       （退出码 0；179 首轮 + 2）
+```
