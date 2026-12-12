@@ -3,11 +3,11 @@
  *
  * 约定：
  * - 凡对 `app.use(...)` 的封装，在本目录下独立文件导出 `initXxx(app)`（与 `icons.ts` 一致）。
- * - `echarts.ts` 为图表按需注册模块，供 `import { echarts } from '@/plugins/echarts'`，不由 `initPlugins` 挂载。
+ * - `echarts.ts` 为图表按需注册模块，供 `import { echarts } from '@/plugins/echarts'`，
+ *   不由 `initPlugins` 挂载；本文件**不再 re-export** 它（M15a.8：re-export 会把 echarts
+ *   拉进首屏入口图，总览/图表组件在懒加载视图内按需引用即可）。
  * - 通用下载工具见 `@utils/download`，不属于 Vue 插件。
  */
-
-export * from "./echarts";
 
 import type { App } from "vue";
 import { initGlobDirectives } from "@/directives";

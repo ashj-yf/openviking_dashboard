@@ -104,7 +104,9 @@ export default ({ mode }: { mode: string }) => {
             if (!id.includes("node_modules")) return;
             // 针对大型库进行单独拆分
             if (id.includes("echarts") || id.includes("zrender")) return "echarts";
-            if (id.includes("element-plus")) return "element-plus";
+            // M15a.8：element-plus 不再整库进单一 chunk——登录页只用到 ElForm/ElInput/
+            // ElButton 等少数组件，整库拆分会把首屏拖到 ~900KB；交给 Rollup 按实际引用
+            // 关系自然分包（登录首屏只拉真正引用的 EP 模块，其余随懒加载视图按需加载）
             if (id.includes("@wangeditor")) return "wangeditor";
             if (id.includes("exceljs")) return "exceljs";
             if (id.includes("highlight.js") || id.includes("highlightjs")) return "highlight";
@@ -139,6 +141,9 @@ export default ({ mode }: { mode: string }) => {
                 "danmu.js",
                 "lodash-unified",
                 "perfect-debounce",
+                // element-plus 交由 Rollup 自然分包（见上方注释），统一进 @vueuse 等
+                // 每模块一 chunk 的默认形态；@element-plus/icons-vue 是独立包不在其列
+                "element-plus",
               ].includes(module)
             )
               return;
