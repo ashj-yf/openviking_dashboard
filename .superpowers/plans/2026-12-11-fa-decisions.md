@@ -481,3 +481,17 @@
 - **理由**：① 强制改密的意义就是「初始口令不该继续用」：初始口令可能已经泄露，用它换来的令牌也必须作废。FA 的令牌存在 Redis 里，做得到；现网用的是无状态令牌，想做也做不到，这是基座带来的增强。C 要区分「当前会话」，而前端改密后本来就回登录页，没有保留当前会话的需求。② 看板的登录主体是 FA 的 `sys_user`，没有 OV 身份的用户是合法存在的（例如经系统用户页建立的账号），把他们无声地挡在登录页之外是坏体验；他们应当能登录并看到自己有权看的页面，「未绑定 OpenViking 身份」由具体页面提示。③ 这次迁移还没有发布，版本号没有理由变化；`0.2.0` 是 M12 自己取的，没有依据。
 - **口径**：① M6 的改密接口成功后吊销该用户全部在线会话（复用 FA 已有的下线服务，不改 `app/modules/`），返回 HTTP 200 + `ResponseSchema[None]`；前端保持现在的做法。② M6 的 `/ov_user/me` 仅需登录态：无 `ov_user_profile` 行时 `tenant_id` / `account_id` / `ov_user_id` / `ov_role` / `key_synced_at` 为 `null`，`role` 为 `user`，`has_ov_key` 为 `false`，`must_change_password` 为 `false`，`is_env_admin` 按用户名判断。③ `sys_param.json` 的 `version` 改为 `0.1.0`（已在 M9 简报里）；M15 把 `frontend/.env` 的 `VITE_VERSION` 改为 `0.1.0`。
 - **代价与回滚**：① 与现网有一处可见差异：改密后其他设备上的会话会被登出。回滚时去掉吊销那一步即可，接口不变。② 无。③ 无。
+
+### DEC-055（2026-12-12）：M14 拆分 M14a/M14b/M14c；AsUserBar 归 M14b；「ECharts」为计划泛称
+
+**问题**：M14（前端数据看板页，估 6.0）与 M13 同样偏大且多页耦合；且 M15 的范围含 `AsUserBar`，与 M14 的 browse 页面存在共享组件归属问题；计划 DAG 写「ECharts」但现网前端无 echarts。
+
+**裁定**：
+1. M14 按域拆分：**M14a** 总览页（`src/api/ov/overview.ts` 3 接口 + `ov/overview/index.vue` + 10 用例移植）；**M14b** browse 请求层全量（15 接口含 `contentDownload` 裸流式）+ AsUserBar 组件 + Skills 页（12 用例）+ Search 页（17 用例）+ 请求层测试移植；**M14c** Resources 页（20 用例）+ Sessions 页（11 用例）。依赖：M14a ∥ M14b 并行；M14c 依赖 M14b 交付的 `src/api/ov/browse.ts` 与 `src/views/ov/browse/components/AsUserBar.vue`（只 import 不改，缺口 NEEDS_CONTEXT）。文件零重叠，文案分域文件按 M13p 口径各自独立（`overview.*`、`browse-{common,skills,search,resources,sessions}.*`）。
+2. AsUserBar 归 **M14b**：它是 browse 四页共用的域内组件（现网在 `pages/browse/components/`），且其数据源依赖 M13b 的 `OVUserAPI.list()`；M15 的「AsUserBar」项收口解释为全局检查（确认四页接入与权限规则一致），不重复实现。
+3. 计划 DAG「ECharts」与现网不符：`git grep echarts pre-fa-migration -- frontend` 为空，Overview 页是纯卡片布局（Statistic 类组件）。M14a 照现网实现，**不引入 echarts**，不新增依赖。计划文档不回改（历史记录），以本裁定为准。
+4. AsUserBar 的用户下拉数据源固定为 M13b 交付的 `OVUserAPI.list()`，不新开用户列表接口；props 接口照现网（`value`/`onChange`/`view: {role}`），保持组件无 store 依赖便于测试。
+
+**理由**：拆分口径与 M13（DEC-053）一致，保持三任务文件零重叠以适配并发 ≤3 的窗口；AsUserBar 随域走避免 M15 回改 M14 页面文件；echarts 澄清防止实现者按计划字面新增依赖偏离「不增减功能」原则。
+
+**代价**：若 M14b 的请求层有缺口，M14c 开工时需 NEEDS_CONTEXT 往返一次（简报已把 15 接口逐条列表，风险低）；M15 收口时若发现全局代看入口需求（非 browse 页内），需追加小任务。
