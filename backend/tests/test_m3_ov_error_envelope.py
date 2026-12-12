@@ -6,12 +6,11 @@
 """
 
 import ast
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _m3_support import captured_logs
 from fastapi import FastAPI
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
@@ -20,28 +19,12 @@ from app import create_app, register_exceptions
 from app.common.enums import EnvironmentEnum
 from app.config.path_conf import BASE_DIR
 from app.config.setting import settings
-from app.core.logger import logger
 from app.plugin.module_ov_openviking import OpenVikingError
 from app.plugin.module_ov_openviking.errors import openviking_error_handler, register_openviking_errors
 
 _OV_MESSAGE = "OpenViking 拒绝了该请求"
 _ENVELOPE_KEYS = {"code", "msg", "data", "status_code", "success"}
 _APP_DIR = BASE_DIR / "app"
-
-
-@contextmanager
-def _captured_logs() -> Iterator[list[str]]:
-    """捕获 loguru 日志文本（FA 的 logger 是 loguru，pytest 的 caplog 捕获不到）。"""
-    sink: list[str] = []
-
-    def _write(message: str) -> None:
-        sink.append(message.rstrip("\n"))  # loguru 的消息带结尾换行
-
-    handler_id = logger.add(_write, level="DEBUG", format="{level} | {message}")
-    try:
-        yield sink
-    finally:
-        logger.remove(handler_id)
 
 
 def _probe_app() -> FastAPI:
@@ -141,7 +124,7 @@ def test_app_factory_imports_plugin_only_inside_register_exceptions() -> None:
 async def test_log_level_and_content(ov_status: int, expected_level: str) -> None:
     """5xx 记 error、其余记 warning；只记方法、路径、ov_status（不记 OV 消息与密钥）。"""
     request = SimpleNamespace(method="GET", url=SimpleNamespace(path="/api/v1/ov_tenant/list"))
-    with _captured_logs() as logs:
+    with captured_logs() as logs:
         response = await openviking_error_handler(request, OpenVikingError(ov_status, _OV_MESSAGE, path="/api/v1/tenants"))
     assert [line.split(" | ", 1)[0] for line in logs] == [expected_level]
     assert logs[0].endswith(f"GET /api/v1/ov_tenant/list | ov_status={ov_status}")

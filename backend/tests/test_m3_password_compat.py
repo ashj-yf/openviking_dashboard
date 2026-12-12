@@ -7,13 +7,10 @@
 pbkdf2-sha256；只校验、不自动重哈希（新口令仍用 pbkdf2，用户下次改密自然升级）。
 """
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 import bcrypt
 import pytest
+from _m3_support import captured_logs
 
-from app.core.logger import logger
 from app.utils.password_util import PwdUtil
 
 # ── 现网旧代码生成的黄金样本（cost=12） ──
@@ -40,21 +37,6 @@ _MALFORMED_HASHES = [
     "$2x$12$QkHvbkP.vqWPe.M6Pl92gOCQvdjCrbrTPHcaq5ocPHvYpKNJVbthC",  # 不在分派清单内的版本前缀
 ]
 _MALFORMED_IDS = ["none", "empty", "blank", "prefix_only", "truncated", "garbled_tail", "non_ascii", "bad_pbkdf2", "garbage", "unknown_2x_prefix"]
-
-
-@contextmanager
-def _captured_logs() -> Iterator[list[str]]:
-    """捕获 loguru 日志文本（FA 的 logger 是 loguru，pytest 的 caplog 捕获不到）。"""
-    sink: list[str] = []
-
-    def _write(message: str) -> None:
-        sink.append(message.rstrip("\n"))  # loguru 的消息带结尾换行
-
-    handler_id = logger.add(_write, level="DEBUG", format="{level} | {message}")
-    try:
-        yield sink
-    finally:
-        logger.remove(handler_id)
 
 
 @pytest.mark.parametrize(
@@ -111,7 +93,7 @@ def test_password_longer_than_72_bytes_uses_first_72_bytes() -> None:
 def test_logs_never_contain_plaintext_password() -> None:
     """格式非法要记日志（不能静默 False），但日志里不得出现明文口令。"""
     marker_password = "PlainTextMarker-Never-Log-Me-7Qf"
-    with _captured_logs() as logs:
+    with captured_logs() as logs:
         for bad_hash in _MALFORMED_HASHES:
             assert PwdUtil.verify_password(marker_password, bad_hash) is False
         assert PwdUtil.verify_password(marker_password, GOLDEN_BCRYPT_HASH) is False  # 口令错误：不抛异常、不记口令

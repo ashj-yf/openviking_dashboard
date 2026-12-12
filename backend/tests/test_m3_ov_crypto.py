@@ -8,16 +8,14 @@
 import ast
 import base64
 import hashlib
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from _m3_support import captured_logs
 from cryptography.fernet import Fernet
 
 import app.core.ov_crypto as ov_crypto
 from app.config.setting import settings
-from app.core.logger import logger
 from app.core.ov_crypto import decrypt_secret, encrypt_secret
 
 # 现网旧代码用该密钥生成的黄金样本（仅供测试）
@@ -32,21 +30,6 @@ DECRYPT_FAILURE_MSG = "无法解密租户密钥：主密钥可能已变更"
 def _legacy_fernet(secret: str) -> Fernet:
     """现网旧代码的密钥派生，测试内独立实现（不引用被测模块）。"""
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
-
-
-@contextmanager
-def _captured_logs() -> Iterator[list[str]]:
-    """捕获 loguru 日志文本（FA 的 logger 是 loguru，pytest 的 caplog 捕获不到）。"""
-    sink: list[str] = []
-
-    def _write(message: str) -> None:
-        sink.append(message.rstrip("\n"))
-
-    handler_id = logger.add(_write, level="DEBUG", format="{level} | {message}")
-    try:
-        yield sink
-    finally:
-        logger.remove(handler_id)
 
 
 @pytest.fixture
@@ -168,7 +151,7 @@ def test_singleton_is_cached_per_secret_value_and_rebuilt_on_change(monkeypatch:
 def test_no_key_material_in_exception_or_logs(golden_secret: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """异常与日志中不出现明文 key、主密钥与密文。"""
     plaintext = "sk-plaintext-must-not-leak-7f3a9c"
-    with _captured_logs() as logs:
+    with captured_logs() as logs:
         token = encrypt_secret(plaintext)
         assert decrypt_secret(token) == plaintext
         monkeypatch.setattr(settings, "OV_CRYPTO_SECRET", "rotated-master-secret-for-log-check")
