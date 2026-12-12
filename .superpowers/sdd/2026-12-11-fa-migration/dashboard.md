@@ -18,12 +18,12 @@
 | P0 基线与锚点 | M1 | 1.5 | 1.5 / 1.5 | ✅ 已完成 |
 | P1 基座骨架 | M2–M3 | 2.5 | 2.5 / 2.5 | ✅ 已完成（M2、M3=M3a∥M3b 均已合入；PostgreSQL 门禁的两处缺陷修复 M2g 排队中） |
 | P2 OV 对接层 | M4 | 1.5 | 1.5 / 1.5 | ✅ 已完成（已合入集成分支） |
-| P3 领域插件 | M5–M7、M9（M8 跳过） | 3.0 (4.0) | 2.0 / 3.0 | 🔄 进行中（M5 ✅、M6 ✅ 已合入；M7 在跑，M9 排队） |
+| P3 领域插件 | M5–M7、M9（M8 跳过） | 3.0 (4.0) | 3.0 / 3.0 | ✅ 完成（M5/M6/M7/M9 全部合入；M9 修复轮 1 定向复审 ADDRESSED 后合入 `5ab0717..393ef8f`，集成门禁 SQLite 1122/103 + PG 四包 181 全绿） |
 | P4 看板后端 | M10–M11 | 1.0 | 0 / 1.0 | ⬜ 未开始 |
 | P5 前端重写 | M12–M15 | 15.0 | 13.0 / 15.0 | 🔄 进行中（M12、M13p、M13a–M13c、M14a–M14c 已合入集成分支；M15a/M15b 排队） |
 | P6 测试重建 | M16–M18 | 10.0 | 0 / 10.0 | ⬜ 未开始 |
 | P7 数据与部署 | M19–M20 | 6.0 | 0 / 6.0 | ⬜ 未开始 |
-| **合计** | **M1–M20（M8 跳过）** | **40.5 (41.5)** | **19.5 / 40.5（48.1%）** | 🔵 执行中（M1–M6、M12、M13p、M13a–M13c、M14a–M14c 已完成；M7 在跑，M9 排队，并发 1 / 3） |
+| **合计** | **M1–M20（M8 跳过）** | **40.5 (41.5)** | **20.0 / 40.5（49.4%）** | 🔵 执行中（M1–M7、M9、M12、M13p、M13a–M13c、M14a–M14c 已完成；M10、M11 在跑，并发 2 / 3） |
 
 **启动前置**：✅ **D1–D7 与前置架构裁决 C1–C4 已于 2026-12-12 全部拍板**，阻塞解除，可立即启动 **M1**。
 
@@ -40,11 +40,11 @@
 | M2g | M2 合入后的 PostgreSQL 门禁修复（计划外，工作量计入 M2） | — | ⏸️ 排队（16:14 被推理网关 503 中断，无代码改动；等并发空位恢复） | — | — | 引擎工厂按 URL 方言选分支；PostgreSQL 模式下测试不再跨事件循环持有数据库连接（`-W error` 门禁转绿） |
 | M5 | tenant 插件 | 1.0 | ⬜ 未开始 | — | — | `model.py` + `MappedBase` + PG/SQLite 双兼容 |
 | M6 | user 插件 | 1.0 | ✅ 评审 Approved（0C/0I/5Minor，密钥纪律 grep 零凭据）合入 `0a282a5..d061a07`，集成门禁 SQLite 1040/103 + PG 178 例全绿 | `0a282a5..d061a07` | — | 依赖 M5；`sys_user + ov_user_profile` 1:1、`KeyRecord` 双库部分索引、显式 `tenant_id` 隔离 |
-| M7 | credential 插件 | 0.5 | 🔄 在跑（简报契约 #26–#29 + OV_CRYPTO_SECRET/C3 红线，基点 `d061a07`） | — | — | 依赖 M6；`OV_CRYPTO_SECRET` 解密、reveal/copy/regenerate 禁响应体落操作日志 |
+| M7 | credential 插件 | 0.5 | ✅ 评审 Approved（0C/0I/3Minor）合入 `b35e8f4..ad0b5be`，集成门禁 SQLite 1065/103 + PG 124 全绿；C3 锁定用例实证有效 | `b35e8f4..ad0b5be` | — | 依赖 M6；`OV_CRYPTO_SECRET` 解密、reveal/copy/regenerate 禁响应体落操作日志 |
 | M8 | ldap 插件 | 1.0→0 | ⏭️ 已跳过 | — | — | **D6 裁决首期不迁 LDAP**，仅保留本地认证（后续独立插件补回） |
-| M9 | 权限点挂载与三角色矩阵 | 0.5 | ⬜ 未开始 | — | — | 依赖 M4/M6/M7（已移除 M8 依赖）；不含 LDAP 权限点；补显式 `tenant_id` 越权用例；执行中增补：`ov_audit` 两端点（DEC-032）、种子数据清理（DEC-044） |
-| M10 | browse 插件 15 端点 | 0.5 | ⬜ 未开始 | — | — | 依赖 M4/M6/M9；`content/download` 真流式、`search/*` 禁响应体落操作日志 |
-| M11 | overview 与 healthz | 0.5 | ⬜ 未开始 | — | — | 依赖 M4/M9；根路径 `/healthz` 保留 |
+| M9 | 权限点挂载与三角色矩阵 | 0.5 | ✅ 评审 Needs fixes（I-1 树形断言）修复轮 1 定向复审 ADDRESSED 合入 `5ab0717..393ef8f`，集成门禁 SQLite 1122/103 + PG 181 全绿；7 条简报矛盾裁定全被评审维持 | `5ab0717..393ef8f` | — | 依赖 M4/M6/M7（已移除 M8 依赖）；不含 LDAP 权限点；补显式 `tenant_id` 越权用例；执行中增补：`ov_audit` 两端点（DEC-032）、种子数据清理（DEC-044） |
+| M10 | browse 插件 15 端点 | 0.5 | 🔄 在跑（15 操作真流式+代看审计+三红线，基点 `393ef8f`） | — | — | 依赖 M4/M6/M9；`content/download` 真流式、`search/*` 禁响应体落操作日志 |
+| M11 | overview 与 healthz | 0.5 | 🔄 在跑（三操作 + healthz 接线，基点 `393ef8f`） | — | — | 依赖 M4/M9；根路径 `/healthz` 保留 |
 | M12 | 前端基座复用页 + 登录壳 | 2.0 | ✅ 已完成（已合入） | 1（+修复轮 1） | ✅ 通过（修复轮 1 定向复审：全部发现已处理，无新增 Critical / Important） | 合入提交 `a49c754`、`58c9e2b`、`daa683d`（原 `37d52a6`、`5ad5460`、`43d67af`，父提交 `9ed02a0`），0 冲突；FA Vue3 骨架落盘 `frontend/`、6 系统页复用、登录与强制改密壳；首轮评审规格合规通过，质量 1 Important（登录表单校验失败被当成未知错误）+ 8 组 Minor，修复轮 1 已解决并补用例；合入时点提前到评审通过之后（DEC-052）；修复轮新增 1 条 Minor（一条恒真断言）与 1 条范围外观察（密码框回车触发两次提交，归 M15） |
 | M13 | 前端核心域页 | 5.0 | 🔄 进行中（M13p ✅ 合入 `8f7ef1e`；M13a ✅ 评审 Approved 后合入 `ea9cdfd..3e0dd10`；M13c ✅ 评审 Approved 后合入 `256b756..be6aedc`；M13b ✅ 评审 Approved + 收尾小提交（D1 改裁 `ovMe.account_id`）定向复审 ADDRESSED 后合入 `29ec4c0..171a02d`，集成门禁 309 例全绿） | — | — | 依赖 M12（已合入）；租户/OV 用户/我的凭证（D6 首期不含 LDAP 配置页）；执行中增补：操作审计页（DEC-047）；页面路由沿用现网路径（DEC-036）；已拆成前置 M13p（公共约定）+ M13a 团队页 ∥ M13c 凭证与审计页 → M13b OV 用户页，简报就绪；M13p 已派发（基点 `daa683d`），通过评审后并行派发 M13a ∥ M13c，再派 M13b（DEC-053、DEC-053a） |
 | M14 | 前端数据看板页 | 6.0 | ✅ 全部完成（M14a 合入 `4a33590..22d34a0` 门禁 258 绿；M14b 合入 `bf15197..c8fbd7b` 门禁 370 绿；M14c 合入 `408ba6d..7c9f50c` 门禁 401 绿） | — | — | 依赖 M13；总览 + Skills/Search/Resources/Sessions 四页；已拆成 M14a 总览页 ∥ M14b browse 请求层全量 + 代看条 + Skills/Search 页 → M14c 资源页 + 会话页，简报就绪（DEC-055）；现网无 echarts，不引入 |
@@ -141,3 +141,4 @@
 | 2026-12-12 | **M13a 与 M13c 完成合入，M13b/M14a 派发，进度 11.0/40.5**：① M13a 评审 Approved（0C/0I/6Minor，四关切全部独立核实），四提交零冲突合入（`ea9cdfd`、`3295061`、`f4047a3`、`3e0dd10`），集成门禁 27 文件/198 例全绿；三项裁决——拦截器 422 信封 data 挂载归 M15a.4、M9 前深链窗口期可接受、面包屑延迟不豁免壳层文件。② M13c 评审 Approved（0C/0I/5Minor，20 条对照表全数抽核），四提交合入（`256b756`、`20e86e5`、`c5a66ac`、`be6aedc`，`components.d.ts` 并集解冲突），集成门禁 234 例全绿；toast 消重归 M15a.4、/users 泄漏扫描移交 M13b。③ DEC-057：M15 拆为 M15a（前端收口件）∥ M15b（生成类型替换）。④ M13b（OV 用户页）、M14a（总览页）派发。⑤ 记账口径：M13p 0.5、M13a/M13b/M13c 各 1.5（合计 5.0，拆分记账留痕）。⑥ 18:57 网关二次 503：M5/M13b/M14a 全部中断，已逐一 SendMessage 恢复（M5 中断于 ruff 验收阶段，进度无损）。 |
 | 2026-12-12 | **M5/M13b/M14a 三个任务完成合入，M6/M14b 派发，M2g 恢复，进度 14.0/40.5**：① M5（tenant 插件）评审 Approved 附 1 Important（name 32 溢出）→ **DEC-058 四项裁决**（尾斜杠 307 口径、`sys_user.name` 放宽 64 冻结区豁免、验收 #5 AST 判据正式化、record_audit 范式必读）→ 修复轮 1 ADDRESSED（含发现并修复旧路径 409 泄漏 "db down"）→ 合入 `e9bce2d..d98a763`，集成门禁 SQLite 940/103 双跑绿 + PG ov_domain 79 绿（踩坑：PG 集成库须 drop/recreate 防固定名残留）。② M13b（OV 用户页）评审 Approved + 收尾小提交（评审者核实控制器原 D1 裁定错误——team_admin 调 OVTenantAPI.list() 必 403——改裁为直读 `ovMe.account_id` 零请求）→ 合入 `29ec4c0..171a02d`，集成门禁 309 例全绿。③ M14a（总览页）评审 1 Important（observer 信封形状 view/api 自相矛盾）→ 修复轮 ADDRESSED → 合入 `4a33590..22d34a0`，集成门禁 258 例全绿。④ M6（user 插件，opus）、M14b（browse 请求层+AsUserBar+Skills/Search）、M2g（恢复）在跑。⑤ 记账口径：M13b 1.5、M14a/M14b/M14c 为 1.5/3.0/1.5（M14 共 6.0 留痕）。 |
 | 2026-12-12 | **M6/M2g/M14b/M14c 四任务闭环，M7 派发，进度 19.5/40.5**：① M2g（PG 门禁修复）评审 Approved 合入 `9e51e7c..9b2521b`（引擎工厂按 URL 方言选分支 + PG 测试 NullPool + busy_timeout 500ms），PG 门禁自此在集成层常态化。② M6（user 插件）评审 Approved（0C/0I/5Minor，10 项核验全过、密钥纪律 grep 零凭据、49+14+3 旧用例对照无遗漏）合入 `0a282a5..d061a07`，集成门禁 SQLite 1040/103 双跑 + PG 178 例全绿；Minor-2（M9 播种测试须断言矩阵 #9 admin-only）/Minor-4（补偿审计 target_id=username 口径）转交 M9。③ M14b（browse 请求层 15 接口 + AsUserBar + Skills/Search）评审 Approved（61 条新用例独立复跑全绿、50 条旧用例对照 100%）合入 `bf15197..c8fbd7b`，前端门禁 370 例全绿。④ M14c（资源页双栏树 + 会话页时间线）评审 Approved（31/31 独立复跑全绿、对照 100%）合入 `408ba6d..7c9f50c`，前端门禁 41 文件 401 例全绿——M14 系列全部闭环。⑤ M7（credential 插件）派发。⑥ 新坑：cherry-pick 多提交遇 local-changes 挡路中止后 --continue 会跳过被挡提交直接续下一个，必须逐提交落位核对（M14b 的 8f47ffc 曾被跳过，靠一致性核对发现补挑）。⑦ 20:46 网关第三次 503：M6/M2g/M14b 全灭，现场核对全部无损后 SendMessage 恢复。 |
+| 2026-12-13 | **M7/M9 闭环、M10/M11 并行派发，进度 20.0/40.5**：① M7（credential 插件）评审 Approved（0C/0I/3Minor；C3 锁定用例实证有效、SENSITIVE_KEYS 21 键独立核实、1065=1040+25 PG 交叉验证）合入 `b35e8f4..ad0b5be`，集成门禁 SQLite 1065/103 + PG 124 全绿；明文纪律 grep 零凭据，409 文案三重背书。② M9（权限矩阵）评审 Needs fixes（I-1 `_load_menus` 树形断言缺失）→ 修复轮 1（M-1 因 `sys_role.code` 软删行唯一约束改复活语义，评审裁定接受且优于跳过+告警）→ 定向复审 ADDRESSED → 合入 `5ab0717..393ef8f`，集成门禁 SQLite 1122/103 + PG 四包 181 全绿；实现者 7 条简报矛盾裁定全部被评审维持；P3 领域插件（M5/M6/M7/M9）全部闭环。③ M10（browse 15 操作）与 M11（overview+healthz）并行派发——M9 合入解锁 M10/M11，两者文件面无重叠。④ M9 简报补丁：插入 M6/M7 转交节（播种断言 #9 admin-only、补偿审计 target_id 口径、审计动作并存、seed 归 M16 裁定、ruff 范围纪律）。⑤ 记账口径：M7 0.5、M9 0.5、M10/M11 各 0.5。 |
