@@ -11,89 +11,56 @@
  *
  * 说明：
  * - 路径不带 `VITE_APP_BASE_API` 前缀，由 `request` 的 baseURL 统一补齐；
- * - 类型暂为手写（对齐现网生成类型 + 新信封），生成类型于 M15 落地后替换（DEC-052）；
+ * - 类型层为契约生成类型别名（M15b：`@/api/generated/api.generated` 的 `TenantListItem` /
+ *   `TenantDetailOut` / `TenantCreateRequest` / `TenantCreatedOut` / `TenantUpdateRequest` /
+ *   `TenantDeleteRequest` / `SyncUserInfo` / `TenantSyncReport`，与后端快照逐名对账），
+ *   调用函数签名与行为零变化；契约对展示字段未给 required 约束（后端带默认值），生成类型
+ *   相应放宽——`missing_local` / `extra_local` 消费方按可缺省处理；
+ * - 错误信封 `OVErrorResponse` / `OVFieldError` 保持手写：契约快照不存在 `ErrorResponse`
+ *   组件（错误信封由后端异常处理器运行期产出，M18 报告 §1.5）；
  * - 成功提示与错误展示均由页面自行处理（沿用现网页面内展示的口径），故全部方法
  *   关闭拦截器的默认成功 / 错误提示，避免双重提示。
  */
+import type {
+  SyncUserInfo,
+  TenantCreateRequest,
+  TenantCreatedOut,
+  TenantDeleteRequest,
+  TenantDetailOut,
+  TenantListItem,
+  TenantSyncReport,
+  TenantUpdateRequest,
+} from "@/api/generated/api.generated";
 import { request, type ExtendedRequestConfig } from "@utils";
 
 const API_PATH = "/ov_tenant";
 
-/** `GET /ov_tenant` 列表项（`TenantListItem`） */
-export interface OVTenantListItem {
-  id: number;
-  account_id: string;
-  display_name: string | null;
-  remark: string | null;
-  admin_user_id: string;
-  user_count: number;
-  synced_at: string | null;
-  created_at: string | null;
-}
+/** `GET /ov_tenant` 列表项（契约 `TenantListItem`，M15b 生成类型别名） */
+export type OVTenantListItem = TenantListItem;
 
-/** `GET /ov_tenant/{tenant_id}` 详情（本地信息 + OV 三个区块）（`TenantDetailOut`） */
-export interface OVTenantDetail extends OVTenantListItem {
-  /** OV 账户信息区块（分节失败时为 null） */
-  ov_account: Record<string, unknown> | null;
-  /** OV 账户配置区块（分节失败时为 null） */
-  configuration: Record<string, unknown> | null;
-  /** OV 账户设置区块（分节失败时为 null） */
-  settings: Record<string, unknown> | null;
-  /** OV 信息获取失败的整体原因（部分失败降级时非空） */
-  ov_error: string | null;
-}
+/** `GET /ov_tenant/{tenant_id}` 详情（本地信息 + OV 三个区块）（契约 `TenantDetailOut`，M15b 生成类型别名） */
+export type OVTenantDetail = TenantDetailOut;
 
-/** `POST /ov_tenant` 请求体（`TenantCreateRequest`） */
-export interface OVTenantCreatePayload {
-  account_id: string;
-  admin_user_id: string;
-  admin_username: string;
-  admin_password: string;
-  display_name?: string | null;
-  remark?: string | null;
-  seed?: string | null;
-}
+/** `POST /ov_tenant` 请求体（契约 `TenantCreateRequest`，M15b 生成类型别名） */
+export type OVTenantCreatePayload = TenantCreateRequest;
 
-/** `POST /ov_tenant` 响应 `data`（`TenantCreatedOut`） */
-export interface OVTenantCreated {
-  id: number;
-  account_id: string;
-  admin_user_id: string;
-  team_admin_id: number;
-  team_admin_username: string;
-  key_provisioned: boolean;
-}
+/** `POST /ov_tenant` 响应 `data`（契约 `TenantCreatedOut`，M15b 生成类型别名） */
+export type OVTenantCreated = TenantCreatedOut;
 
-/** `PATCH /ov_tenant/{tenant_id}` 请求体（`TenantUpdateRequest`），仅允许两个字段 */
-export interface OVTenantUpdatePayload {
-  display_name?: string | null;
-  remark?: string | null;
-}
+/** `PATCH /ov_tenant/{tenant_id}` 请求体（契约 `TenantUpdateRequest`），仅允许两个字段 */
+export type OVTenantUpdatePayload = TenantUpdateRequest;
 
-/** `DELETE /ov_tenant/{tenant_id}` 请求体（`TenantDeleteRequest`）：删除守卫 */
-export interface OVTenantDeletePayload {
-  confirm: boolean;
-}
+/** `DELETE /ov_tenant/{tenant_id}` 请求体（契约 `TenantDeleteRequest`）：删除守卫 */
+export type OVTenantDeletePayload = TenantDeleteRequest;
 
-/** 同步报告中的差异用户（`SyncUserInfo`） */
-export interface OVSyncUserInfo {
-  ov_user_id: string;
-  ov_role: string | null;
-  username: string | null;
-}
+/** 同步报告中的差异用户（契约 `SyncUserInfo`，M15b 生成类型别名） */
+export type OVSyncUserInfo = SyncUserInfo;
 
-/** `POST /ov_tenant/{tenant_id}/sync` 响应 `data`（`TenantSyncReport`） */
-export interface OVTenantSyncReport {
-  account_id: string;
-  ov_user_count: number;
-  local_user_count: number;
-  matched: number;
-  missing_local: OVSyncUserInfo[];
-  extra_local: OVSyncUserInfo[];
-  synced_at: string;
-}
+/** `POST /ov_tenant/{tenant_id}/sync` 响应 `data`（契约 `TenantSyncReport`，M15b 生成类型别名） */
+export type OVTenantSyncReport = TenantSyncReport;
 
-/** FA 错误信封（`ErrorResponse`）：供页面读取后端 `msg` 与字段级错误 */
+/** FA 错误信封（`ErrorResponse`）：供页面读取后端 `msg` 与字段级错误。
+ *  契约快照无此组件（运行期由异常处理器产出），保持手写（M15b 裁定）。 */
 export interface OVErrorResponse {
   code: number;
   msg: string;
