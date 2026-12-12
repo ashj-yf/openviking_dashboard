@@ -59,14 +59,15 @@
 
 全量基线（换装前，本机）：见 §5 门禁输出（换装前双跑行）。
 
-### 换装逐包日志（B 类）
+### 换装逐包日志（B 类 / A 类）
 
 | 包 | 换装提交 | 换装前 | 换装后 | 结果 |
 | --- | --- | --- | --- | --- |
 | tests/ov_audit | 907353b | 15 passed | 15 passed（-W error 复跑亦 15 passed） | **持平** |
 | tests/ov_overview | 11ce10e | 32 passed | 32 passed（-W error 复跑亦 32 passed） | **持平** |
 | tests/ov_rbac | （上一提交） | 42 passed | 42 passed（-W error 复跑亦 42 passed） | **持平** |
-| tests/ov_browse | （本提交） | 121 passed | 121 passed（-W error 复跑亦 121 passed） | **持平** |
+| tests/ov_browse | （上一提交） | 121 passed | 121 passed（-W error 复跑亦 121 passed） | **持平** |
+| tests/ov_domain | （本提交） | 79 passed | 79 passed（-W error 复跑亦 79 passed） | **持平** |
 
 注 1：ov_rbac 原 conftest 的 `_login` helper 无任何使用点（test_m9_endpoint_matrix.py:180 的
 `_login` 是测试文件自己的局部函数），换装按死代码剔除，re-export 面以 `__all__` 固定。
