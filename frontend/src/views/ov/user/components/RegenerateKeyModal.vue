@@ -1,9 +1,10 @@
 <!-- 重签密钥 / 补发密钥弹窗：照现网 RegenerateKeyModal.tsx 移植。
-     待签发行（key_state=pending 或无 key）主按钮是「补发密钥」，走同一个重签接口。 -->
+     待签发行（key_state=pending 或无 key）主按钮是「补发密钥」，走同一个重签接口；
+     按钮均为默认样式（现网仅重签分支 danger——评审收尾 Minor-2 改回默认）。 -->
 <template>
   <ElButton
     size="small"
-    :type="pending ? 'primary' : 'danger'"
+    :type="pending ? undefined : 'danger'"
     data-testid="user-regenerate-key"
     @click="open = true"
   >

@@ -29,7 +29,11 @@
       <ElFormItem :label="$t('ovUser.provision.usernameLabel')">
         <span data-testid="jit-username">{{ user.username }}</span>
       </ElFormItem>
-      <ElFormItem :label="$t('ovUser.provision.teamLabel')" prop="tenant_id">
+      <ElFormItem
+        :label="$t('ovUser.provision.teamLabel')"
+        prop="tenant_id"
+        :error="serverErrors.tenant_id"
+      >
         <ElSelect
           v-model="formState.tenant_id"
           data-testid="jit-tenant"

@@ -444,10 +444,12 @@ describe("OV 用户列表页（/users）", () => {
     const dialog = wrapper.find(".el-dialog");
     expect(dialog.exists()).toBe(true);
     expect(dialog.text()).toContain("归属团队");
+    // 团队名直接读 ovMe.account_id（评审收尾 D1 改裁：零请求、零 403，现网精确 parity）
     expect(dialog.text()).toContain("acme");
-    // 团队与角色被锁定：弹窗内无选择器、无角色单选
+    // 团队与角色被锁定：弹窗内无选择器、无角色单选；且不发起 OVTenantAPI.list()
     expect(dialog.findAll(".el-select").length).toBe(0);
     expect(dialog.findAll(".el-radio").length).toBe(0);
+    expect(mocks.tenantList).not.toHaveBeenCalled();
   });
 
   it("admin 开通弹窗含团队选择与角色单选，seed 在高级折叠中", async () => {

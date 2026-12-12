@@ -27,7 +27,11 @@
       label-position="top"
       @submit.prevent="handleOk"
     >
-      <ElFormItem :label="$t('ovUser.create.usernameLabel')" prop="username">
+      <ElFormItem
+        :label="$t('ovUser.create.usernameLabel')"
+        prop="username"
+        :error="serverErrors.username"
+      >
         <ElInput
           v-model="formState.username"
           data-testid="provision-username"
@@ -35,7 +39,11 @@
           autocomplete="off"
         />
       </ElFormItem>
-      <ElFormItem :label="$t('ovUser.create.passwordLabel')" prop="password">
+      <ElFormItem
+        :label="$t('ovUser.create.passwordLabel')"
+        prop="password"
+        :error="serverErrors.password"
+      >
         <ElInput
           v-model="formState.password"
           data-testid="provision-password"
@@ -47,7 +55,12 @@
       <ElFormItem v-if="isTeamAdmin" :label="$t('ovUser.create.teamLabel')">
         <span data-testid="provision-locked-team">{{ ownTeamName }}</span>
       </ElFormItem>
-      <ElFormItem v-else :label="$t('ovUser.create.teamLabel')" prop="tenant_id">
+      <ElFormItem
+        v-else
+        :label="$t('ovUser.create.teamLabel')"
+        prop="tenant_id"
+        :error="serverErrors.tenant_id"
+      >
         <ElSelect
           v-model="formState.tenant_id"
           data-testid="provision-tenant"
@@ -191,13 +204,12 @@ const noTenant = computed(() => !isTeamAdmin.value && formState.tenant_id == nul
 const tenants = ref<OVTenantListItem[]>([]);
 const tenantsLoading = ref(false);
 
-/** team_admin 的锁定团队名：取 OVTenantAPI.list() 里当前用户所属团队（控制器裁定），无则占位 — */
-const ownTeamName = computed(() => {
-  const tenantId = me.value?.tenant_id;
-  if (tenantId == null) return "—";
-  const own = tenants.value.find((tenant) => tenant.id === tenantId);
-  return own?.account_id ?? "—";
-});
+/**
+ * team_admin 的锁定团队名：直接显示当前用户的 `ovMe.account_id`（现网精确 parity）。
+ * 评审收尾改裁（D1）：不再调 OVTenantAPI.list()——该接口对 team_admin 必 403，
+ * 零请求、零 403；无团队归属时占位 —。
+ */
+const ownTeamName = computed(() => me.value?.account_id ?? "—");
 
 const rules = computed<FormRules<ProvisionUserFormState>>(() => ({
   username: [{ required: true, message: t("ovUser.create.usernameRequired"), trigger: "blur" }],
@@ -230,7 +242,8 @@ watch(
     topError.value = "";
     ovTouched.value = false;
     Object.keys(serverErrors).forEach((key) => delete serverErrors[key]);
-    if (me.value?.role === "admin" || me.value?.role === "team_admin") {
+    // 团队下拉选项仅平台管理员需要（team_admin 的锁定团队名直接读 ovMe.account_id，零请求）
+    if (me.value?.role === "admin") {
       void loadTenants();
     }
   }
@@ -242,7 +255,7 @@ async function loadTenants(): Promise<void> {
     const response = await OVTenantAPI.list();
     tenants.value = response.data.data ?? [];
   } catch {
-    // 团队名展示失败时降级为占位 —（现网直接读 me.account_id，无独立失败分支）
+    // 下拉加载失败不阻塞弹窗（选项为空，仍可提交未开通创建）
     tenants.value = [];
   } finally {
     tenantsLoading.value = false;

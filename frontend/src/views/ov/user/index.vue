@@ -49,7 +49,7 @@
         <template #title>
           <span data-testid="user-load-error">{{ loadError }}</span>
         </template>
-        <ElButton size="small" data-testid="user-retry" @click="loadList">
+        <ElButton size="small" type="danger" data-testid="user-retry" @click="loadList">
           {{ $t("ovUser.list.retryButton") }}
         </ElButton>
       </ElAlert>
