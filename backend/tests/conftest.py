@@ -72,6 +72,35 @@ settings.MAX_OVERFLOW = 1
 settings.CAPTCHA_ENABLE = False  # 测试环境关闭验证码
 
 # ============================================================
+# PostgreSQL 测试模式：共享应用引擎改用 NullPool
+# ============================================================
+
+_pg_test_engine = None
+
+if _TEST_DB_TYPE == "postgres":
+    # 同步 TestClient 在 portal 线程里为每次请求各起一个事件循环，而 asyncpg 连接绑定创建它的循环：
+    # 共享引擎默认的 QueuePool 会把 portal 循环建立的连接留到后续循环复用（"Future attached to a
+    # different loop"），循环关闭后仍未关闭的连接则触发 ResourceWarning（unclosed socket）/ 协程
+    # Connection._cancel 从未 await。NullPool 让每条连接在借用它的循环里打开、随用随关，测试不留
+    # 任何跨事件循环存活或未关闭的数据库连接。SQLite（aiosqlite 经工作线程中转、与事件循环解耦）
+    # 无此问题，维持原样。直连写库的测试夹具（如 ov_domain/conftest.py 的 db 夹具）本就各自持有
+    # NullPool 私有引擎，与这里的共享引擎处理互补。此替换在 create_app 导入前完成，此后所有
+    # `from app.core.database import async_db_session` 拿到的都是 NullPool 工厂。
+    import asyncio
+
+    from sqlalchemy.pool import NullPool
+
+    import app.core.database as _database_module
+
+    _stale_async_engine = _database_module.async_engine  # 导入期构建、从未建立连接的默认池引擎
+    _pg_test_engine, _pg_test_session_factory = _database_module.create_async_engine_and_session(
+        settings.ASYNC_DB_URI, poolclass=NullPool
+    )
+    _stale_async_engine.sync_engine.dispose()  # 空池同步归还
+    _database_module.async_engine = _pg_test_engine
+    _database_module.async_db_session = _pg_test_session_factory
+
+# ============================================================
 # Mock Redis — dict 存储，支持 get/set/delete/exists/keys/ttl/expire
 # 登录成功后写入的 session 数据可在后续请求中正确读取
 # ============================================================
@@ -224,6 +253,14 @@ _app.router.lifespan_context = _test_lifespan
 # ============================================================
 # Fixtures
 # ============================================================
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _dispose_pg_shared_engine() -> Generator[None, None, None]:
+    """PostgreSQL 测试模式：测试会话结束时显式关闭共享应用引擎，不留任何存活连接。"""
+    yield
+    if _pg_test_engine is not None:
+        asyncio.run(_pg_test_engine.dispose())
 
 
 @pytest.fixture(scope="session")
