@@ -160,7 +160,31 @@ optional-tenant 等批次，简报 §5 预告以实测为准）；-W error 跑�
 
 ## §5 门禁输出
 
-（收尾时粘贴）
+### ruff 双口径（PYTHONIOENCODING=utf-8，路径严格限定）
+
+- 改动路径口径：`uv run ruff check tests/_ov_support/ tests/test_ov_support_smoke.py
+  tests/ov_audit/ tests/ov_browse/ tests/ov_credential/ tests/ov_domain/ tests/ov_overview/
+  tests/ov_rbac/ tests/ov_user/` → **All checks passed!**（逐包换装时各包目录亦即时检查，
+  自动修复仅 import 排序与未用导入，改动路径从未越界）
+- app/ 口径：`uv run ruff check app/` → **All checks passed!**
+
+### SQLite 全量双跑（本机，`uv run pytest -q` / `uv run pytest -W error -q`）
+
+```
+===== 换装前基线（72be703 干净树；plain 跑收集阶段于首次换装前完成） =====
+1275 passed, 103 skipped in 284.70s          （plain；当时 smoke 尚未存在）
+1279 passed, 103 skipped in 285.43s          （-W error；smoke 4 例已存在 → +4）
+===== 换装后收尾双跑 =====
+1280 passed, 103 skipped in 273.81s          （plain；1275 基线 + 5 例 smoke）
+1280 passed, 103 skipped in 270.65s          （-W error）
+```
+
+零 errors 零 failures；skipped 恒 103；passed 差值 +5 全部为新增 smoke
+（`tests/test_ov_support_smoke.py`，简报 §4 允许的例外），**逐包均 ±0**。
+
+### PG 专项（七包全量，容器 ovfa-dev-pg，m16 库每包 drop/recreate）
+
+（运行中，跑完粘贴）
 
 ## §6 非阻塞关切 / 遗留
 
