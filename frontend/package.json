@@ -117,6 +117,7 @@
     "vue-eslint-parser": "^10.4.0",
     "vue-tsc": "^3.2.9"
   },
+  "packageManager": "pnpm@12.11.2",
   "engines": {
     "node": ">=20.19.0",
     "npm": ">=10.0.0",
