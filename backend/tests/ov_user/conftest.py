@@ -16,6 +16,7 @@
 import json
 import uuid
 from collections.abc import AsyncGenerator
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -182,7 +183,13 @@ async def make_user(db: AsyncSession):
         )
         db.add(user)
         await db.flush()
-        if tenant is not None or ov_user_id is not None or ov_key is not None or ov_role is not None:
+        if (
+            tenant is not None
+            or ov_user_id is not None
+            or ov_key is not None
+            or ov_role is not None
+            or must_change_password
+        ):
             db.add(
                 OVUserProfile(
                     user_id=user.id,
@@ -253,3 +260,29 @@ def env_admin_username(monkeypatch: pytest.MonkeyPatch) -> str:
 def redis_conn(test_client):
     """应用内 Redis 连接（测试环境为根 conftest 的 mock Redis）。"""
     return test_client.app.state.redis
+
+
+@pytest.fixture(autouse=True)
+def _mock_redis_scan_support(test_client):  # noqa: ANN001 - 夹具类型来自根 conftest
+    """给根 conftest 的 mock Redis 补 ``scan_iter`` 与 ``mget``（AsyncMock 未配置这两个命令）。
+
+    会话吊销复用 FA 的 ``OnlineService.get_current_user_sessions``，其内部按 SCAN
+    ``access_token:*`` + ``mget`` 枚举会话；mock 缺这两个方法时扫描静默返回空列表，
+    吊销成为空操作。补齐后 FA 服务函数在测试里按真实语义工作；其余命令不受影响
+    （该 mock 的 ``keys`` 仅对 ``b"*"`` 精确模式可用，这里在生成器里按前缀过滤）。
+    """
+    redis_mock = test_client.app.state.redis
+
+    async def _scan_iter(match: str = "*", count: int = 100):  # noqa: ARG001 - 与 redis-py 签名一致
+        prefix = str(match).replace("*", "")
+        for key in await redis_mock.keys(b"*"):
+            key_str = key.decode() if isinstance(key, bytes) else key
+            if key_str.startswith(prefix):
+                yield key_str
+
+    async def _mget(*keys):
+        return [await redis_mock.get(key) for key in keys]
+
+    redis_mock.scan_iter = _scan_iter
+    redis_mock.mget = AsyncMock(side_effect=_mget)
+    yield
