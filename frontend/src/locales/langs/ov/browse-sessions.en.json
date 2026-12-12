@@ -1,0 +1,15 @@
+{
+  "ovBrowseSessions": {
+    "title": "Sessions",
+    "colName": "Name",
+    "colTime": "Time",
+    "colStatus": "Status",
+    "drawerTitle": "Session detail",
+    "contextLabel": "Context",
+    "toolResultsLabel": "Tool results",
+    "noToolResults": "No tool results",
+    "emptySessions": "No sessions",
+    "unnamedSession": "(unnamed session)",
+    "toolResultIndex": "Result #{index}"
+  }
+}
