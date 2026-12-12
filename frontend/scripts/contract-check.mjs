@@ -5,11 +5,13 @@
  * 用法：node scripts/contract-check.mjs [baseUrl]
  * 前置：后端已在 baseUrl 运行（默认 http://127.0.0.1:8000），
  *       且 FIRST_ADMIN_USERNAME/PASSWORD 与启动后端时一致（可用同名环境变量覆盖）。
+ *       后端须以 CAPTCHA_ENABLE=false 启动（dev 验证形态）：FA 登录默认强制滑块验证码，
+ *       本 smoke 无法自动化过滑块；FA 登录端点的免验证码豁免仅限 docs Referer + 非生产。
  *
  * 三道断言：
  *   1. 快照中的每个 path + method 真实后端必须存在；
  *   2. 快照每个 schema 的 properties/required 是真实同名 schema 的子集；
- *   3. 真实登录 → /me smoke。
+ *   3. 真实登录 → /me → /healthz smoke（M18：FA form-data 登录形态 + 信封断言 + healthz 四键）。
  * 任一项漂移：非零退出并打印差异。
  */
 import assert from "node:assert/strict";
@@ -111,32 +113,75 @@ if (requiredDrift.length > 0) {
 }
 console.log("✓ schemas：字段与 required 约束均为真实后端的子集");
 
-// --- 3. 登录 → /me smoke ---
+// --- 3. 登录 → /me → /healthz smoke（M18：FA 登录形态） ---
 const username = process.env.FIRST_ADMIN_USERNAME ?? "cc_admin";
 const password = process.env.FIRST_ADMIN_PASSWORD ?? "Cc#contract-2026";
 
-const loginResponse = await fetch(`${base}/api/v1/auth/login`, {
+// FA 登录：POST /api/v1/system/auth/login，表单字段 username/password
+// （OpenAPI 文档形态 application/x-www-form-urlencoded；multipart form-data 运行期同样接受）
+const loginForm = new URLSearchParams({ username, password });
+const loginResponse = await fetch(`${base}/api/v1/system/auth/login`, {
   method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ username, password }),
+  headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  body: loginForm.toString(),
 });
 if (loginResponse.status !== 200) {
   await fail(`登录 smoke 失败：HTTP ${loginResponse.status} ${await loginResponse.text()}`);
 }
-const tokenBody = await loginResponse.json();
-if (!tokenBody.access_token || typeof tokenBody.role !== "string") {
-  await fail("登录响应缺少 access_token/role");
+const loginBody = await loginResponse.json();
+
+// 信封五键断言（FA 业务信封 {code, msg, data, status_code, success}，DEC-040）
+const envelopeKeys = ["code", "msg", "data", "status_code", "success"];
+const missingEnvelopeKeys = envelopeKeys.filter((key) => !(key in loginBody));
+if (missingEnvelopeKeys.length > 0) {
+  await fail(`登录响应信封缺少键：${missingEnvelopeKeys.join(", ")}`);
+}
+if (loginBody.success !== true || loginBody.code !== 0) {
+  await fail(`登录响应非成功信封：success=${loginBody.success} code=${loginBody.code} msg=${loginBody.msg}`);
 }
 
-const meResponse = await fetch(`${base}/api/v1/auth/me`, {
-  headers: { Authorization: `Bearer ${tokenBody.access_token}` },
+// access_token 取信封 data（FA AccessTokenOut / JWTOutSchema），不再有旧顶层 access_token/role
+const accessToken = loginBody.data?.access_token;
+if (!accessToken || typeof accessToken !== "string") {
+  await fail("登录响应信封 data 缺少 access_token");
+}
+
+// /me：GET /api/v1/ov_user/me（MeOut 即 M3/M12 的 OVMeOutSchema；FA 侧对应端点为
+// /system/user/current/info，本 smoke 取 OV 域 /me 断言信封 data 用户标识）
+const meResponse = await fetch(`${base}/api/v1/ov_user/me`, {
+  headers: { Authorization: `Bearer ${accessToken}` },
 });
 if (meResponse.status !== 200) {
   await fail(`/me smoke 失败：HTTP ${meResponse.status}`);
 }
-const me = await meResponse.json();
-if (me.username !== username) {
-  await fail(`/me 返回用户名不一致：期望 ${username}，实际 ${me.username}`);
+const meBody = await meResponse.json();
+if (meBody.data?.username !== username) {
+  await fail(`/me 信封 data 用户标识不一致：期望 ${username}，实际 ${meBody.data?.username}`);
 }
-console.log("✓ login → /me smoke 通过");
+console.log("✓ login → /me smoke 通过（FA form-data 登录，信封 data.access_token / data.username）");
+
+// healthz：GET /healthz（根路径、免鉴权、不走信封），200 四键 {status, db, openviking, version}
+const healthResponse = await fetch(`${base}/healthz`);
+if (healthResponse.status !== 200) {
+  await fail(`healthz smoke 失败：HTTP ${healthResponse.status}（期望 200 免鉴权可达）`);
+}
+const health = await healthResponse.json();
+const healthKeys = ["status", "db", "openviking", "version"];
+const missingHealthKeys = healthKeys.filter((key) => !(key in health));
+if (missingHealthKeys.length > 0) {
+  await fail(`healthz 响应缺少键：${missingHealthKeys.join(", ")}`);
+}
+if (typeof health.db !== "boolean" || typeof health.openviking !== "boolean") {
+  await fail(`healthz db/openviking 应为布尔：db=${health.db} openviking=${health.openviking}`);
+}
+if (!(health.version === null || typeof health.version === "string")) {
+  await fail(`healthz version 应为 string|null：${JSON.stringify(health.version)}`);
+}
+if (health.status !== "ok" && health.status !== "degraded") {
+  await fail(`healthz status 应为 ok|degraded：${JSON.stringify(health.status)}`);
+}
+console.log(
+  `✓ healthz smoke 通过（status=${health.status} db=${health.db} openviking=${health.openviking}）`,
+);
+
 console.log("契约核对全部通过。");
