@@ -25,13 +25,39 @@
 
 ## §2 共享件清单与 import 通路验证
 
-（换装完成后填写）
+| 模块 | 导出 | 职责 |
+| --- | --- | --- |
+| `_ov_support/common.py` | `make_pin_ov_root_key(root_key)` 工厂、`_ov_transport_sandbox`（autouse）、`install_redis_scan_support(redis_mock)` 核心、`TrackingAsyncStream` | 六包共用原语 |
+| `_ov_support/a_support.py` | `db`、`ov_mock`、`ov_calls`（统一富形态）、`make_tenant`、`make_user`（ov_credential 超集形）、`login_headers`、`auth_factory`、`env_admin_username`、`_ov_root_client_sandbox`、`mock_redis_scan_support_root`（A 形 scan 补齐） | A 类（根应用叠加） |
+| `_ov_support/b_support.py` | `make_module_db_uri(prefix)` 工厂、`ModuleEnv`、`bootstrap_isolated_db`、`build_isolated_app`、`run_rbac_sync`、`open_isolated_env(request, module_db_uri, sync, redirect_oplog)`、`login`、`login_raw`、`iter_api_routes`、`make_accounts(include_no_tenant)`、`make_accounts_fixture(login_keys, include_no_tenant)`、`mock_redis_scan_support_isolated`（B 形 scan 补齐） | B 类（模块级隔离） |
+| `backend/tests/test_ov_support_smoke.py` | 4 例 smoke：扁平 import 通路与导出存在性、fixture 对象类型断言、TrackingAsyncStream 两例行为、iter_api_routes 真路由展开 | import 通路锁定 |
+
+- **import 通路验证**：`uv run pytest -q tests/test_ov_support_smoke.py` → **4 passed**（扁平
+  `from _ov_support.xxx import ...` 与 `_m3_support` 同机制成立；`tests/` 无 `__init__.py`、
+  各 ov_* 包有，pytest prepend 模式把 `backend/tests` 插入 sys.path）。
+- **fixture 注册机制**：pytest 9.0.2 `FixtureManager.parsefactories` 源码核实——遍历 conftest
+  模块命名空间，`FixtureFunctionDefinition` 类型对象按**绑定名**注册（marker 无显式 name 时），
+  无下划线跳过 → `import ... as 原名` 绑定与工厂函数生成的夹具均按包 conftest 作用域注册。
+- ruff（改动路径限定）：`uv run ruff check tests/_ov_support/ tests/test_ov_support_smoke.py`
+  → 0 剩余错误（7 处自动修复：import 排序 ×3、未用导入 ×4，含 a_support 中 reset_test_transport
+  ——沙箱夹具在 common，a_support 只需 set_test_transport）。
 
 ## §3 换装日志（逐包基线 → 换装 → 持平验证）
 
-### 换装前逐包基线（本机实测，SQLite）
+### 换装前逐包基线（本机实测，SQLite，2026-12-13，HEAD 72be703）
 
-（后台基线运行中，逐包落盘）
+| 包 | 基线 | 简报交叉验证 | 耗时 |
+| --- | --- | --- | --- |
+| tests/ov_domain | 79 passed | 79 ✓ | 21.1s |
+| tests/ov_user | 99 passed | 99 ✓ | 86.1s |
+| tests/ov_credential | 25 passed | 25 ✓ | 26.9s |
+| tests/ov_rbac | 42 passed | 42 ✓ | 27.7s |
+| tests/ov_audit | 15 passed | 15 ✓ | 4.6s |
+| tests/ov_overview | 32 passed | 32 ✓ | 20.4s |
+| tests/ov_browse | 121 passed | 121 ✓ | 67.8s |
+| tests/ov_openviking | 56 passed（零改动，仅核对） | — | 0.4s |
+
+全量基线（换装前，本机）：见 §5 门禁输出（换装前双跑行）。
 
 ## §4 三项裁定
 
