@@ -100,6 +100,8 @@ uv run main.py revision --env=dev
 uv run main.py upgrade --env=dev
 ```
 
+> **空库不要直接执行 `upgrade`**（会建出没有模型对应的 ops 表）：空库请启动一次应用完成自举，详见下方「迁移约定」。
+
 ### 安装依赖与启动服务
 
 ```bash
@@ -126,6 +128,37 @@ uv run ruff check
 uv run ruff check --fix
 uv run ruff check --watch
 ```
+
+## 迁移约定
+
+本项目的库结构变更由 Alembic 管理，**SQLite（开发 / 单测）与 PostgreSQL（生产）必须同时通过**。
+
+1. **空库一律通过启动一次应用完成自举。** 首次启动时 `InitializeData().init_db()` 按模型建全表，并把 Alembic 版本标记为 head。
+   **不要对空库直接执行 `alembic upgrade head`**（即 `uv run main.py upgrade --env=dev`）：仓库随基座原样保留了两条上游迁移
+   （`e082c18b2f01`、`a1b2c3d4e5f6`），它们面向的是 FastapiAdmin 的旧库，对空库直接执行会建出三张没有模型对应的 ops 表
+   （`dbconsole_connection`、`ops_ssh_host`、`ops_ssh_snippet`）。新环境与容器初始化都走自举路径。
+2. **两条上游迁移原样保留，不要修改它们的 DDL。** 根迁移除了建那三张 ops 表，还把 17 张表的审计列外键与索引收敛到当前模型
+   （其中包含本项目保留的表）；第二条迁移建的 `sys_notice_read` 对应仍然保留的通知模型。
+3. **OV 插件表的每次模型变更，随库提交一条 Alembic 迁移**（首条随 tenant 模型产生）。流程：改模型 →
+   `uv run main.py revision --env=dev` 生成迁移文件 → 逐行审查自动生成的 DDL（SQLite 不支持部分 `ALTER`，走 batch 模式重建表）→
+   迁移文件与模型变更放在同一个提交里。不提交空的占位迁移。
+4. **每条迁移在两种方言上都验证后再提交。** 默认 `uv run pytest -q tests/test_m3_migration_dialects.py` 走 SQLite；
+   再用 `TEST_DB_TYPE=postgres TEST_DB_HOST=… TEST_DB_PORT=… TEST_DB_USER=… TEST_DB_PASSWORD=… TEST_DB_NAME=…`
+   指向一个**空的** PostgreSQL 库跑同一组用例（库被布局之后要复验「全新空库自举」，需换一个空库）。
+5. **已有库的升级**走应用启动或 `uv run main.py upgrade --env=dev`。DEV 环境启动时若检测到模型与库有差异，会自动生成并应用迁移文件，
+   提交前同样要审查。
+
+回归测试：[`tests/test_m3_migration_dialects.py`](tests/test_m3_migration_dialects.py)（自举后版本为 head、模型与库零差异、
+`env.py` 双方言约束、上游迁移未被改动）与上游自带的 [`tests/test_migrations.py`](tests/test_migrations.py)（autogenerate 零产出）。
+
+## 用户导入的默认口令
+
+「用户管理」页批量导入的用户，其初始口令取自配置项 `PASSWORD_IMPORT_DEFAULT`（导入逻辑随基座保留）：
+
+- **未显式配置时，每次启动随机生成**，不保留任何固定默认值（上游默认是公开口令 `123456`，本项目不再提供）；
+- 因此导入的用户**没有任何人能直接登录**：导入后由管理员在「用户管理」页用「重置密码」逐个下发口令；
+- 确实需要固定默认口令时可以显式配置 `PASSWORD_IMPORT_DEFAULT`，但**生产环境的启动校验会拒绝公开口令**
+  （`123456`、`admin123`、`password`，不区分大小写与首尾空白），配置了则应用拒绝启动。
 
 ## 后端约定（日期与序列化）
 
