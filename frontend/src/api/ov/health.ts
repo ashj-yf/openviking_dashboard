@@ -21,10 +21,14 @@ export interface OVHealthStatus {
 /**
  * 拉取健康探活状态。网络失败 / 非 2xx 时抛错，由调用方（HealthDot）按「无法连接服务器」
  * 三态判定处理；不做自动重试（现网 react-query retry: false 语义，重试节奏交给轮询间隔）。
+ *
+ * 请求根路径 `/healthz`（M15a.1 修复轮 C1）：后端把探活端点直挂应用根路径（M11 红线 #5，
+ * `WHITE_API_LIST_PATH` 白名单项同为裸 `/healthz`，与同表系统端点全部带 `/api/v1/` 前缀
+ * 刻意不对称），**不经过** `VITE_APP_BASE_API`（/api/v1）前缀——与现网 `fetch("/healthz")`
+ * 同口径；FA dev 代理按前缀分流，/api/v1/healthz 会打到后端 404。
  */
 export async function getHealth(signal?: AbortSignal): Promise<OVHealthStatus> {
-  const baseURL = import.meta.env.VITE_APP_BASE_API || "/api/v1";
-  const response = await fetch(`${baseURL}/healthz`, { signal });
+  const response = await fetch("/healthz", { signal });
   if (!response.ok) {
     throw new Error(`healthz responded ${response.status}`);
   }

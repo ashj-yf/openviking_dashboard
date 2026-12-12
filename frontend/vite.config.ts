@@ -46,6 +46,13 @@ export default ({ mode }: { mode: string }) => {
       port: Number(env.VITE_PORT),
       open: true,
       proxy: {
+        // 健康探活（M15a.1 修复轮 C1）：后端 /healthz 直挂应用根路径（M11 红线 #5，
+        // 不在 /api/v1 前缀下），dev 代理单独转发；对齐现网 vite 代理的 /healthz 条目
+        "/healthz": {
+          target: env.VITE_API_BASE_URL,
+          secure: false,
+          changeOrigin: true,
+        },
         [env.VITE_APP_BASE_API]: {
           target: env.VITE_API_BASE_URL,
           secure: false,
