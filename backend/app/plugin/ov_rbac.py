@@ -258,6 +258,8 @@ class OVRbacSyncReport:
     menus_created: int
     menus_repaired: int
     links_added: int
+    #: 软删除的同 code 角色行被复活（is_deleted 置回 False）的次数
+    roles_revived: int = 0
 
 
 def _registry_key(spec: OvMenuRow) -> tuple[str, str]:
@@ -268,8 +270,10 @@ def _registry_key(spec: OvMenuRow) -> tuple[str, str]:
 async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
     """把角色、菜单行与授权对账进库（DEC-037）。
 
-    - 角色：按 ``code`` 查找，不存在则创建；已存在的不改任何字段（含 ``status``——
-      管理员停用的角色保持停用）；
+    - 角色：按 ``code`` 查找（含软删除行——``sys_role.code`` 全局唯一，「过滤软删除后重建
+      同名行」会撞唯一约束），不存在则创建；命中软删除行时复活（``is_deleted`` 置回 False，
+      计入 ``roles_revived``），既有用户绑定与授权行随 id 保留；活跃行不改任何字段
+      （含 ``status``——管理员停用的角色保持停用）；
     - 菜单行：页面 / 目录行按「``route_path`` 相同且 ``type`` 相同，且父行为空或父行是
       注册表里的行」识别，按钮行按「``permission`` 相同且 ``type``=3 且父行是注册表行」
       识别。不存在则整行创建；已存在的只修复 ``permission`` / ``type`` / ``parent_id``
@@ -285,16 +289,24 @@ async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
     from app.modules.system.role.model import RoleMenusModel, RoleModel
 
     roles_created = 0
+    roles_revived = 0
     menus_created = 0
     menus_repaired = 0
     links_added = 0
 
-    # ---- 角色：只建缺的，已存在的不改任何字段 ----
-    existing_roles = dict((await db.execute(select(RoleModel.code, RoleModel.id))).all())
+    # ---- 角色：只建缺的，已存在的不改任何字段；软删除行复活而非复用（授权不得落到不可见角色） ----
+    # sys_role.code 全局唯一（含软删除行），「过滤软删除后重建同名行」会撞唯一约束；故对
+    # 软删除行做复活（is_deleted 置回 False，对齐 ov_bootstrap 刷新超管账号的写法），既有
+    # 的用户绑定与授权行随 id 保留，保证对账后角色一定可见可用。
+    existing_roles: dict[str, RoleModel] = {row.code: row for row in (await db.execute(select(RoleModel))).scalars()}
     role_ids: dict[str, int] = {}
     for spec in ov_roles_specs():
-        if spec.code in existing_roles:
-            role_ids[spec.code] = existing_roles[spec.code]
+        matched = existing_roles.get(spec.code)
+        if matched is not None:
+            if matched.is_deleted:
+                matched.is_deleted = False
+                roles_revived += 1
+            role_ids[spec.code] = matched.id
             continue
         role = RoleModel(
             name=spec.name,
@@ -418,9 +430,10 @@ async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
             links_added += 1
 
     logger.info(
-        "OV 权限对账完成：角色 +{}（{}），菜单 +{}，修复 {}，授权 +{}",
+        "OV 权限对账完成：角色 +{}（{}），复活 {}，菜单 +{}，修复 {}，授权 +{}",
         roles_created,
         "、".join(spec.code for spec in ov_roles_specs()),
+        roles_revived,
         menus_created,
         menus_repaired,
         links_added,
@@ -430,4 +443,5 @@ async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
         menus_created=menus_created,
         menus_repaired=menus_repaired,
         links_added=links_added,
+        roles_revived=roles_revived,
     )

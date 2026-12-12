@@ -2,7 +2,7 @@
 
 import asyncio
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import selectinload
 
 from app.modules.system.auth.service import LoginService
@@ -10,7 +10,7 @@ from app.modules.system.menu.model import MenuModel
 from app.modules.system.role.model import RoleMenusModel, RoleModel
 from app.modules.system.user.model import UserModel
 from app.plugin.ov_rbac import MENU_REGISTRY, OV_TEAM_ADMIN_ALLOWED, OV_USER_ALLOWED, sync_ov_rbac
-from tests.ov_rbac.conftest import ModuleEnv, _make_accounts
+from tests.ov_rbac.conftest import ModuleEnv, _login_raw, _make_accounts
 from tests.ov_rbac.test_m9_seeds import MENU_SEED, _walk
 
 #: OV 角色的角色编码
@@ -79,7 +79,7 @@ def test_sync_first_run_counts_and_links(seeded_env: ModuleEnv) -> None:
 
 
 def test_sync_is_idempotent(synced_env: ModuleEnv) -> None:
-    """重复对账：三个新增计数全为 0，菜单行数与 OV 授权行数不变。"""
+    """重复对账：新增 / 复活计数全为 0，菜单行数与 OV 授权行数不变。"""
 
     async def _snapshot() -> tuple[int, int]:
         async with synced_env.session_factory() as db:
@@ -98,7 +98,7 @@ def test_sync_is_idempotent(synced_env: ModuleEnv) -> None:
             return menus, len(links)
 
     report = _run(_run_sync(synced_env))
-    assert (report.roles_created, report.menus_created, report.menus_repaired, report.links_added) == (0, 0, 0, 0)
+    assert (report.roles_created, report.roles_revived, report.menus_created, report.menus_repaired, report.links_added) == (0, 0, 0, 0, 0)
     menus, links = _run(_snapshot())
     assert menus == _seed_node_count() + 23
     assert links == 20
@@ -260,3 +260,110 @@ def test_collect_permissions_matches_matrix_via_real_fa_path(synced_env: ModuleE
     assert result["admin"] == set()
     assert result["team_admin"] == set(OV_TEAM_ADMIN_ALLOWED)
     assert result["user"] == set(OV_USER_ALLOWED)
+
+
+def test_load_menus_tree_via_real_fa_path(synced_env: ModuleEnv) -> None:
+    """简报 M9.4-2：ov_user 的侧栏菜单树经真实读路径 ``/system/user/current/info`` 断言。
+
+    M13/M14/M15 前端侧栏树的直接消费契约：对 ``ov_user`` 恰好是「我的凭证」页 +
+    「数据看板」目录（下挂四个 browse 子页，按注册表 order 排序）——不含系统管理 /
+    监控 / 按钮节点，目录行授权缺失时子页会孤儿化也由此用例拦住。
+    """
+
+    info = asyncio.run(_make_accounts(synced_env.session_factory))
+    headers, _token = _login_raw(synced_env.client, info["member_a"]["username"], info["member_a"]["password"])
+    resp = synced_env.client.get("/system/user/current/info", headers=headers)
+    assert resp.status_code == 200, resp.text
+    tree = resp.json()["data"]["menus"]
+
+    assert [node["name"] for node in tree] == ["我的凭证", "数据看板"]
+
+    credential = tree[0]
+    assert credential["route_path"] == "/credentials"
+    assert credential["type"] == 2
+    assert credential["permission"] == "ov:credential:view"
+    assert not credential["children"]
+
+    browse = tree[1]
+    assert browse["type"] == 1
+    assert browse["route_path"] == "/browse"
+    assert browse["redirect"] == "/browse/skills"
+    assert [(child["route_path"], child["name"]) for child in browse["children"]] == [
+        ("/browse/skills", "Skills"),
+        ("/browse/search", "数据检索"),
+        ("/browse/resources", "资源浏览"),
+        ("/browse/sessions", "会话记录"),
+    ]
+    assert all(
+        child["type"] == 2 and child["permission"] == "ov:browse:view" and not child["children"]
+        for child in browse["children"]
+    )
+
+
+def test_sync_does_not_reuse_soft_deleted_role(synced_env: ModuleEnv) -> None:
+    """修复轮 1（评审 M-1）：软删除的 OV 角色行不复用为「不可见角色」——对账必须让它回到可见状态。
+
+    FA 自身按 ``is_deleted == False`` 查角色（``ov_bootstrap._grant_super_admin_role``），
+    软删除行对权限链路不可见；但 ``sys_role.code`` 全局唯一（含软删除行），「过滤软删除后
+    重建同名行」会撞唯一约束——故对账对软删除行做**复活**（``is_deleted`` 置回 False，
+    计入 ``roles_revived``）：既有用户绑定与授权行随 id 保留，授权永不落在不可见角色上，
+    且对账后角色一定可见可用。管理员要刻意停用角色应走 ``status``（对账不碰 status）。
+
+    必须排在本文件最后——它改变本模块库内 ``ov_user`` 角色行的软删除状态，不能影响先跑的
+    对账断言（跨模块无影响：每个测试模块独立库）。
+    """
+
+    async def _snapshot() -> tuple[int, frozenset[int]]:
+        async with synced_env.session_factory() as db:
+            rows = (await db.execute(select(RoleModel).where(RoleModel.code == _USER_CODE))).scalars().all()
+            assert len(rows) == 1 and not rows[0].is_deleted, "前置：模块库应只有一个活跃 ov_user 角色行"
+            links = frozenset(
+                (
+                    await db.execute(
+                        select(RoleMenusModel.menu_id).where(RoleMenusModel.role_id == rows[0].id)
+                    )
+                )
+                .scalars()
+            )
+            return rows[0].id, links
+
+    old_role_id, old_links = _run(_snapshot())
+    # 前置只需授权行存在且非空：本文件靠前的用例会给 ov_user 手工多授（只补不删），计数不固定
+    assert len(old_links) >= 6, "前置：ov_user 角色应至少有 6 条注册表授权（凭证页 + /browse 目录 + 四个 browse 页）"
+
+    async def _soft_delete() -> None:
+        async with synced_env.session_factory() as db, db.begin():
+            await db.execute(update(RoleModel).where(RoleModel.id == old_role_id).values(is_deleted=True))
+
+    _run(_soft_delete())
+
+    report = _run(_run_sync(synced_env))
+    # 软删除行被复活而非复用为不可见角色（未复活则 roles_revived == 0 且授权落在不可见行）
+    assert report.roles_created == 0
+    assert report.roles_revived == 1
+    assert report.links_added == 0
+    assert report.menus_created == 0
+
+    async def _after() -> list[tuple[int, bool, frozenset[int]]]:
+        async with synced_env.session_factory() as db:
+            rows = (
+                await db.execute(select(RoleModel).where(RoleModel.code == _USER_CODE).order_by(RoleModel.id))
+            ).scalars().all()
+            result: list[tuple[int, bool, frozenset[int]]] = []
+            for row in rows:
+                links = frozenset(
+                    (
+                        await db.execute(
+                            select(RoleMenusModel.menu_id).where(RoleMenusModel.role_id == row.id)
+                        )
+                    )
+                    .scalars()
+                )
+                result.append((row.id, bool(row.is_deleted), links))
+            return result
+
+    rows = _run(_after())
+    assert len(rows) == 1, "对账后仍只有一行 ov_user 角色（复活，不是新建）"
+    role_id, deleted, links = rows[0]
+    assert (role_id, deleted) == (old_role_id, False), "同一行复活为可见角色（id 与用户绑定不变）"
+    assert links == old_links, "既有授权行原样保留（只补不删）"
