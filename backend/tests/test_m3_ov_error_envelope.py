@@ -5,8 +5,10 @@
   无上限地「刷新令牌 + 重放原请求」，透传会让浏览器无限循环。
 """
 
+import ast
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from app import create_app, register_exceptions
 from app.common.enums import EnvironmentEnum
+from app.config.path_conf import BASE_DIR
 from app.config.setting import settings
 from app.core.logger import logger
 from app.plugin.module_ov_openviking import OpenVikingError
@@ -23,6 +26,7 @@ from app.plugin.module_ov_openviking.errors import openviking_error_handler, reg
 
 _OV_MESSAGE = "OpenViking 拒绝了该请求"
 _ENVELOPE_KEYS = {"code", "msg", "data", "status_code", "success"}
+_APP_DIR = BASE_DIR / "app"
 
 
 @contextmanager
@@ -97,6 +101,40 @@ def test_register_openviking_errors_is_wired_into_app_factory() -> None:
     bare = FastAPI()
     register_openviking_errors(bare)
     assert bare.exception_handlers[OpenVikingError] is openviking_error_handler
+
+
+def _plugin_imports(path: Path) -> list[str]:
+    """文件里对 ``app.plugin.*`` 的 import 语句（含函数内的延迟导入），返回「模块名@所在函数」。"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: list[str] = []
+
+    def _walk(node: ast.AST, scope: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            child_scope = scope
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                child_scope = f"{scope}.{child.name}" if scope else child.name
+            if isinstance(child, ast.Import | ast.ImportFrom):
+                names = [alias.name for alias in child.names] if isinstance(child, ast.Import) else [child.module or ""]
+                found.extend(f"{name}@{scope}" for name in names if name.split(".")[:2] == ["app", "plugin"])
+            _walk(child, child_scope)
+
+    _walk(tree, "<module>")
+    return found
+
+
+def test_core_layer_does_not_import_plugins() -> None:
+    """硬约束：core 层（app/core、app/config、app/utils）不得 import app.plugin.*。
+
+    ``grep "app.plugin"`` 在本仓库不能当作这项判据：上游 ``app/core/discover.py`` 是插件发现器，用字符串拼出
+    包名做动态导入（文档字符串与 .pyc 也会被 grep 命中），与「core 依赖插件代码」不是一回事，故按 AST 判定 import 语句。
+    """
+    offenders = {str(path.relative_to(_APP_DIR)): _plugin_imports(path) for name in ("core", "config", "utils") for path in sorted((_APP_DIR / name).rglob("*.py")) if _plugin_imports(path)}
+    assert offenders == {}, f"core 层 import 了插件: {offenders}"
+
+
+def test_app_factory_imports_plugin_only_inside_register_exceptions() -> None:
+    """唯一例外：app/__init__.py 只在 register_exceptions() 函数体内延迟导入 OV 插件，模块顶层不导入。"""
+    assert [item.rsplit("@", 1)[1] for item in _plugin_imports(_APP_DIR / "__init__.py")] == ["<module>.register_exceptions"]
 
 
 @pytest.mark.parametrize(("ov_status", "expected_level"), [(401, "WARNING"), (403, "WARNING"), (404, "WARNING"), (422, "WARNING"), (500, "ERROR"), (503, "ERROR")])
