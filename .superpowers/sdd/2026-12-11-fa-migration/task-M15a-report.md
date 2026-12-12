@@ -25,14 +25,16 @@
 
 四门禁全绿：`pnpm install --frozen-lockfile` ✓ → `pnpm type-check` ✓ → `pnpm test` **46 文件 / 480 用例全过** → `pnpm build` ✓（dist 12084 KB）。
 
-新增 spec：`ov-health-dot.spec.ts`（7）、`role-home-perm-matrix.spec.ts`（20）、`ov-page-gate-guard.spec.ts`（21）、`ov-error-pages.spec.ts`（6）、`route-loader-lazy-views.spec.ts`（6，含 M15a.10 的 OV_VIEW_PATHS 用例）；扩展 `http-error-message.spec.ts`（+16）、`login-view.spec.ts`（+1）、`user-store-ov-me.spec.ts`（+2）、`menu-missing-view.spec.ts`（重写 iframe 用例 + helper 单测）。
+用例数实测口径（评审 M1 更正，早前「422 既有 + 58 新增」的粗记不成立）：基线 76fbe17 实测 **401** 用例（400 过 + 1 个既有失败，即第 7 节 menu-missing-view 种子断言，与本次改动无关）→ HEAD **480** → **净增 79**。分解 = 新文件 60（ov-health-dot 7、ov-page-gate-guard 21、ov-error-pages 6、role-home-perm-matrix 20、route-loader-lazy-views 6）+ 既有文件扩展 19（http-error-message 31→44 = **+13**、menu-missing-view 7→10 = **+3**（重写 iframe 用例 + helper 单测）、user-store-ov-me 7→9 = **+2**、login-view 3→4 = **+1**、ov-browse-api 24→24 = **净增 0**（重写 3 条 contentDownload 信封断言，用例数不变））。
+
+新增 spec 文件：`ov-health-dot.spec.ts`、`role-home-perm-matrix.spec.ts`、`ov-page-gate-guard.spec.ts`、`ov-error-pages.spec.ts`、`route-loader-lazy-views.spec.ts`（含 M15a.10 的 OV_VIEW_PATHS 用例）。
 
 ## 3. 交付项摘要
 
 - **M15a.1**：`src/api/ov/health.ts`（原生 fetch 直取裸 JSON；公开端点不带 token，不动信封解包）+ `src/components/ov/OvHealthDot.vue`（30s 轮询、失败不立即重试、三态判定与文案逐字 parity、8px 圆点 + Tooltip + role=img/aria-label）+ fa-header-bar 左区首元素挂点（现网 AppLayout 顶栏最左的对应位）。
 - **M15a.2**：`src/utils/role-home.ts`（homePathFor parity）；守卫 `/` 与已登录访问 `/login` 按角色重定向（login 分支改跳 `/` 以先加载 OV 身份）；menuStore 首页路径按角色解析（toHome / 侧栏首页 / 错误页「返回首页」）；无权限 403 门禁 `resolveNoPermissionRedirect`——已知 OV 页面（OV_VIEW_PATHS 全集含 `/tenants/:id` 参数形态）+ 当前菜单无此路由 → `/403`，首导航（handleDynamicRoutes）与已注册态（守卫后置门禁）双重生效；未知路径交 catch-all 404，不再回退首页；`validatePath` 旧回落机制移除。
 - **M15a.3**：403/404 文案逐字对齐（标题/副文/按钮；404 副文动态路径）；FaException 增可选 `code`（大号异常码 + 标题行，对齐 antd Result 层级）与 `show-back`（403/404 只留「返回首页」）；401/500 不变；exceptionPage.403/404 文案重写（en 同步）。M12 裁决 d 保持：错误页不豁免改密门禁（用例锁定）。
-- **M15a.4**：①401 单次重放上限（DEC-051，`replayedAfter401` 标记，直接重放与队列重放均占用额度，重放后的第二个 401 走 redirectToLogin）；②422 信封 data 挂载（最终分支 HttpError 补 `{ data }`，一行级）；③OV 域全局错误 toast 消重（`isOvSilentError` 按 URL 前缀分流，`/ov_*` 静默，豁免 `/ov_user/me` 与 `/ov_user/change-password`，FA 系统域不变）；④登录回车防重入（loading 标记提前到任何 await 之前同步置位，密码框回车双路径 submit 只提交一次）；⑤login() 失败回滚（loadOvMe 非 401/403 → resetAllState 回滚 token；401/403 保留由守卫 ovMeLoadFailed 承接）。
+- **M15a.4**：①401 单次重放上限（DEC-051，`replayedAfter401` 标记，直接重放与队列重放均占用额度，重放后的第二个 401 走 redirectToLogin）；②422 信封 data 挂载（最终分支 HttpError 补 `{ data }`，一行级）；③OV 域全局错误 toast 消重（`isOvSilentError` 按 URL 前缀分流，`/ov_*` 静默，豁免 `/ov_user/me` 与 `/ov_user/change-password`，FA 系统域不变）。**选择理由**：备选方案是请求级 opt-out（各 OV 接口调用点逐个声明静默标记）——该方案需逐接口改造调用面，且 `src/api/ov/` 既有模块签名与类型在本任务冻结不改，逐点改造面大、漏标一处即消重失效；URL 前缀分流单点收敛于拦截器一处，新增 OV 接口自动纳入静默域，豁免清单（me / change-password）显式可审计，故取之；④登录回车防重入（loading 标记提前到任何 await 之前同步置位，密码框回车双路径 submit 只提交一次）；⑤login() 失败回滚（loadOvMe 非 401/403 → resetAllState 回滚 token；401/403 保留由守卫 ovMeLoadFailed 承接）。
 - **M15a.4a**：contentDownload 错误解析从 `{detail, ov_status}` 改 FA 信封（msg 即现网 detail 文案口径不变；ov_status 在 `data.ov_status`，DEC-040 兜底文案不变）。
 - **M15a.5**：missing-view 规则去重为 `src/router/view-missing.ts` 的 `isViewMissingNode`（MenuProcessor 与 RouteTransformer 共用）；修正 iframe/外链节点不做视图存在性检查（admin 配置的过期 iframe 路径不再被静默丢弃）。
 - **M15a.6**：VITE_VERSION / package.json version / 登录页兜底版本统一 0.1.0；useSiteConfig 与 setPageTitle 去掉「{页面} - {站点名}」拼接（现网 document.title 为静态站点名、无路由 setTitle 逻辑），站点名走 normalizeBrandName。
@@ -131,5 +133,43 @@
 4. **menuStore 首页路径按角色解析的边界**：若种子对账失效导致某角色菜单缺其角色首页行，toHome/「返回首页」将落到该路径并触发无权限 403 门禁（而非旧 /home 壳页）；种子对账（sync_ov_rbac）保证行存在，风险低。
 5. **OV 域网络错误静默后**页面收到普通 `Error`：各 OV 页面既有 `extract*Message` 均已处理非 HttpError 形状（M13a/M13c/M14 落盘），无行为缺口；已用例锁定 `/ov_user/me`、`/ov_user/change-password` 豁免（toast 是其唯一提示出口）。
 6. **dist 总体积 +429KB**（逐视图 chunk 复制共享代码）；首屏收益 -~1MB，取舍记录在第 5 节。
-7. **fast-enter 的 `isDialog` 类型字段保留**（分支已删、类型未清理）；`festival.ts` 文件头注释仍提及 art-fireworks-effect（纯注释陈旧）。
+7. **fast-enter 的 `isDialog` 类型字段保留**（分支已删、类型未清理）；`festival.ts` 文件头注释仍提及 art-fireworks-effect（纯注释陈旧）。（→ 修复轮 1 已清理，见第 10 节）
 8. 登录回车防重入采用「loading 提前置位」方案：校验等待期间按钮短暂呈加载态（毫秒级），不影响任何功能路径（空表单校验失败等既有用例全绿）。
+
+## 10. 修复轮 1（评审 Needs fixes：1 Critical + 4 Minor）
+
+评审报告：`task-M15a-review.md`。三个独立提交：`91e1ba9`（C1）、`8751da8`（M3）、本报告更正提交。
+
+### C1（Critical）：健康探活 URL 断链
+
+- **根因**：后端 `/healthz` 只挂应用根路径（M11 红线 #5，白名单 `WHITE_API_LIST_PATH` 项为裸 `/healthz`，与系统端点刻意不对称），而 `getHealth` 走 axios 实例（baseURL = `/api/v1`）拼出 `/api/v1/healthz`，集成必 404；单测对接口模块整体 `vi.mock`，URL 从未被真实发出，掩盖了该错误。
+- **修复三件**：①`src/api/ov/health.ts` 改原生 `fetch("/healthz")` 根路径直连（与现网 `fetch("/healthz")` 对齐），公开端点不带 Authorization 头，透传 AbortSignal；②`vite.config.ts` server.proxy 补 `/healthz` 条目（dev 环境代理到后端根路径）；③新增 `__tests__/ov-health-endpoint.spec.ts` 路径断言用例锁定根路径形态（URL 精确等于 `/healthz`、请求不带 token、AbortSignal 透传、404 抛错），防止回归。
+- **TDD 证据**：先写断言用例确认 **RED**——`AssertionError: expected '/api/v1/healthz' to be '/healthz'`（3/3 失败）；修复后 **GREEN**——`Tests  10 passed (10)`（endpoint 3 + ov-health-dot 回归 7）。
+
+### M3（Minor）：陈旧注释与类型残留
+
+`festival.ts` 文件头注释（art-fireworks-effect 提及）与 `useCeremony.ts` 文件头「手动礼花快捷键」段落更新为 M15a.7 移除后的现行口径；`FastEnterBaseItem` 删除无消费方的 `isDialog?: boolean` 残留字段（评审关切 7，非阻塞转已修）。
+
+### M1/M2（报告更正，不改代码）
+
+§2 用例数字改为实测精确值：基线 401（400 过 + 1 既有失败）→ 480 = 净增 79（新文件 60 + 扩展 19；http-error-message 实为 **+13** 非 +16；ov-browse-api 净增 0）；§3 M15a.4③ 补 toast 消重的备选方案对比与选择理由。
+
+### 修复轮门禁输出（2026-12-13 原样）
+
+```
+$ pnpm install --frozen-lockfile
+✓ Lockfile passes supply-chain policies
+Lockfile is up to date, resolution step is skipped
+Done in 188ms using pnpm v12.11.2
+
+$ pnpm type-check        （vue-tsc --noEmit，无输出即通过）
+
+$ pnpm test
+ Test Files  47 passed (47)
+      Tests  483 passed (483)
+
+$ pnpm build
+✓ built in 58.05s
+```
+
+新增 `ov-health-endpoint.spec.ts`（3 用例），总数 480 → 483。备查：全量跑曾出现 1 次 route-invariants.spec 失败（5286ms，并行压力下超时形态），单独重跑 9/9 通过、全量复跑 483/483 全绿未复现，按偶发记录。
