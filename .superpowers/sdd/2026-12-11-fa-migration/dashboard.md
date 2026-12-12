@@ -55,20 +55,21 @@
 
 ---
 
-## 三、迁移前门禁基线（`dc27580` 实测，作为回退比对锚点）
+## 三、迁移前门禁基线（`dc27580` 与 `0042093` 双基线实测，作为回退比对锚点）
 
-| 门禁 | 命令 | 基线实数 |
-| --- | --- | --- |
-| 后端测试 | `uv run pytest -q` / `uv run pytest -W error -q` | 300 passed / 300 passed |
-| 后端静态 | `ruff check app/` | 零告警 |
-| 前端测试 | `npm test` | 24 files / 221 passed（12-01 收口记录） |
-| 前端类型 | `npx tsc -b` | exit 0 |
-| 前端构建 | `npm run build` | exit 0 |
-| 契约 | `node scripts/contract-check.mjs` | 三方断言通过 |
-| 接口面 | `app.openapi()` | 44 paths / 49 operations |
-| 容器 | `docker compose up -d` | 单容器，`/healthz` 双 true |
+| 门禁 | 命令 | `dc27580` 旧读数（12-01） | `0042093` 实测（M1，2026-12-12） |
+| --- | --- | --- | --- |
+| 后端测试 | `uv run pytest -q` / `uv run pytest -W error -q` | 300 passed / 300 passed | **300 passed / 300 passed**（exit 0 / exit 0；186.23s / 174.89s；`0042093` 未改后端） |
+| 后端静态 | `uv run ruff check app/` | 零告警 | `uv run ruff` exit 2（`pyproject.toml` 未声明 `ruff` 依赖）；补跑 `uvx ruff check --select E4,E7,E9,F app/` **exit 0（零告警）**；`uvx ruff 0.17.7` 扩展默认规则集 29 条风格告警（exit 1，无 `E`/`F` 错） |
+| 前端测试 | `npm test`（`vitest run`） | 24 files / 221 passed（12-01 收口记录） | **24 files（22 passed / 2 failed） / 237 tests（234 passed / 3 failed）**（exit 1；相比 `dc27580` 新增 +16 用例；本机 Node `v24.16.0` × `jsdom 25` 下 `browse-fs.test.ts` `blob.text` 1 处及 `HealthDot.test.tsx` `AbortSignal` 2 处环境兼容失败，详见 M1 报告） |
+| 前端类型 | `npx tsc -b` | exit 0 | **exit 0** |
+| 前端构建 | `npm run build` | exit 0 | **exit 0**（3124 modules，`dist/assets/index-Bk9ICiT3.js` 1,400.80 kB，7.09s） |
+| 契约 | `node scripts/contract-check.mjs` | 三方断言通过 | **exit 0**（临时隔离后端 `127.0.0.1:18000`：`paths/methods` + `schemas` + `login→/me` 三方断言全部通过） |
+| 接口面 | `app.openapi()` vs `frontend/contract/openapi.json` | 44 paths / 49 operations | **44 paths / 49 operations**（exit 0；49 条 `(method, path, operationId)` 100% 一致） |
+| 上游基线 | `upstream/fastapiadmin-v3.4.1/` + `upstream/README.md` | — | **exit 0**（快照完整，相对 `1925aac` 0 改动） |
+| 容器 | `docker compose up -d` | 单容器，`/healthz` 双 true | M1 未重跑（工作区源码未变更；M20 按 D3 切 5 容器后重验） |
 
-> M1 须在当前分支（含 `0042093` BRW 终审修复轮）**实跑一遍**并回填本表（不复用 12-01 的旧读数），与 `dc27580` 读数分别记录，避免把 browse 修复的增量误计为迁移基线。
+> 回滚锚点：主仓本地 annotated tag `pre-fa-migration` 已打在 `00420934fabe6ade90dd5ee41f649ccec853c7f8`（未推送）；`docs/` 子模块（`c2b13b7`）本 worktree 未初始化，其同名 tag 留待主仓同步时补打。
 
 ---
 
