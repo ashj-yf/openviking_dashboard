@@ -1,3 +1,9 @@
+# ⚠️ 已废弃（FA 迁移后补标注）——本文件是 FA 迁移前的单容器全量开发编排，不再维护：
+# 引用的根 Dockerfile 已废弃（stage 1 是 React/npm 时代形态，构建必然失败）；且单容器
+# SQLite + 8000 端口 + /healthz 健康检查均为迁移前架构形态。现行部署编排为
+# deploy/docker-compose.yml（Nginx / Backend / PostgreSQL / Redis 四服务，
+# 使用说明见 deploy/README.md）。本文件仅作历史参考保留，请勿基于它部署。
+
 services:
   dashboard:
     build: .
