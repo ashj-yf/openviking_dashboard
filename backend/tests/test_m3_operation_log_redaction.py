@@ -16,10 +16,11 @@ from contextlib import contextmanager
 from typing import Annotated, Any
 
 import pytest
-from fastapi import APIRouter, Body, FastAPI
+from fastapi import APIRouter, Body, Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.core.dependencies import get_current_user
 from app.core.logger import logger
 from app.core.router_class import NoResponseBodyOperationLogRoute, OperationLogRoute, _redact_sensitive
 from app.modules.system.log.model import OperationLogModel
@@ -62,6 +63,10 @@ def _install_probes(app: FastAPI) -> None:
 
     @logged.post("/m3probe/echo")
     async def echo(payload: Annotated[str, Body()]):
+        return {"ok": True}
+
+    @logged.post("/m3probe/auth-echo")
+    async def auth_echo(payload: Annotated[str, Body()], _auth: Annotated[object, Depends(get_current_user)]):
         return {"ok": True}
 
     @logged.post("/m3probe/normal")
@@ -143,6 +148,7 @@ def _latest_operation_log(client: TestClient, method: str, path_suffix: str) -> 
             if row is None:
                 return None
             return {
+                "username": row.username,
                 "request_path": row.request_path,
                 "request_payload": row.request_payload,
                 "response_json": row.response_json,
@@ -187,6 +193,32 @@ def test_redact_sensitive_covers_new_keys_nested_and_case_variants(key: str) -> 
     # 非敏感键的值原样保留
     assert out["items"][1]["Keep"] == "plain-value"
     assert out["nested"]["deep"]["note"] == "plain-value"
+
+
+# ---------------------------------------------------------------------------
+# 操作日志 username 来源（终审 Minor-4：request.state.ctx 由认证依赖设置）
+# ---------------------------------------------------------------------------
+
+
+def test_operation_log_username_comes_from_auth_ctx(probe_client: TestClient) -> None:
+    """走认证依赖的请求：操作日志 username 取自登录用户名，不再恒落 "unknown"。"""
+    tokens = _login(probe_client)
+    resp = probe_client.post("/m3probe/auth-echo", json="who-am-i", headers={"Authorization": f"Bearer {tokens['access_token']}"})
+    assert resp.status_code == 200, resp.text
+
+    row = _latest_operation_log(probe_client, "POST", "/m3probe/auth-echo")
+    assert row is not None, "认证探针的操作日志未落库"
+    assert row["username"] == "admin"
+
+
+def test_operation_log_username_stays_unknown_without_auth_dependency(probe_client: TestClient) -> None:
+    """不走认证依赖的请求（ctx 未设置）：username 兜底 "unknown"，与上游消费点形态一致。"""
+    resp = probe_client.post("/m3probe/echo", json="anonymous")
+    assert resp.status_code == 200, resp.text
+
+    row = _latest_operation_log(probe_client, "POST", "/m3probe/echo")
+    assert row is not None
+    assert row["username"] == "unknown"
 
 
 # ---------------------------------------------------------------------------

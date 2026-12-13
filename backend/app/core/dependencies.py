@@ -1,6 +1,7 @@
 import json
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi import Depends, Request, WebSocket
@@ -74,6 +75,11 @@ async def get_current_user(
     门禁只作用于 HTTP 路由；WebSocket 握手走 ``websocket_authenticate``，不经过这里。
     """
     auth = await _authenticate(token, db, redis)
+
+    # 操作日志消费缝（终审 Minor-4）：ctx 是 FA 模板预留态——上游只在 OperationLogRoute 消费
+    # ``request.state.ctx.user_username`` 却从不设置，导致 sys_operation_log.username 恒 "unknown"。
+    # 认证成功即就绪，属性形态与上游消费点一致；WebSocket 握手不经过这里，无此需求。
+    request.state.ctx = SimpleNamespace(user_username=auth.user.username, user_id=auth.user.id)
 
     identity = await _load_ov_identity(db, auth.user.id)
     if identity is not None:
