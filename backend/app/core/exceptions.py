@@ -253,7 +253,9 @@ def handle_exception(app: FastAPI) -> None:
             request.url.path,
             errors,
         )
-        return ErrorResponse(msg="服务器响应格式错误", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, data=exc.body)
+        # data 与 custom_exception_handler 同形态收口：响应体由服务端产生（可能含内部结构细节），PROD 不外泄
+        expose_data = exc.body if settings.ENVIRONMENT != EnvironmentEnum.PROD else None
+        return ErrorResponse(msg="服务器响应格式错误", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, data=expose_data)
 
     @app.exception_handler(SQLAlchemyError)
     async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
