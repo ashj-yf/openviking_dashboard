@@ -22,7 +22,7 @@ resources / sessions）以及全局总览（console summary + observer）。
   ov_overview / ov_audit），共 42 个 OV 操作
 - **存储**：PostgreSQL（alembic 迁移）+ Redis（会话/缓存）；开发/单测默认 SQLite 双库兼容
 - **部署**：`deploy/` 四服务容器编排（Nginx / Backend / PostgreSQL / Redis，前端静态只读挂载），
-  入口 `deploy/README.md`；仓库根 `Dockerfile` 已废弃不可用，仅留历史参考
+  入口 `deploy/README.md`（原仓库根 `Dockerfile` 已删除，仅存于 git 历史）
 - **身份模型**（与 OpenViking 一致）：
   - `ROOT`：root api_key 仅保存在后端 `.env`，用于 `/api/v1/admin/*`（账户/用户/密钥管理）
   - `ACCOUNT ADMIN`：创建租户时 OpenViking 返回的账户管理员 key，由后端**加密落库**，
@@ -65,8 +65,7 @@ frontend/
 ```bash
 cd backend
 uv sync
-cp .env.example .env   # 填入 OPENVIKING_BASE_URL / OPENVIKING_ROOT_KEY / JWT_SECRET
-uv run uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.main:app --reload --port 8000   # 旧入口，根 .env.example 已随旧架构删除
 # 首次启动自动建表并创建默认管理员 admin / admin123（请立即修改密码）
 # API 文档: http://127.0.0.1:8000/docs
 ```
