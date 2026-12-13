@@ -10,6 +10,8 @@
 #
 # 构建上下文 = 仓库根（compose 里 build.context: ..），仓库根 .dockerignore 已排除
 # .git / upstream 的 node_modules / .venv / .env 等无关与敏感内容。
+# 注：upstream/ 参考树（约 37MB）仍在构建上下文内（评审 M-5）——仅增加构建传输
+# 体积、无安全影响（实际 COPY 范围限定 backend/，upstream 不会进镜像）。
 # ============================================================================ #
 
 FROM docker.m.daocloud.io/library/python:3.12-slim
