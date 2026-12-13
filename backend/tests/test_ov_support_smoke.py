@@ -102,8 +102,6 @@ def test_iter_api_routes_expands_included_router() -> None:
 
 def test_package_conftest_bindings() -> None:
     """各包 conftest 的共享件绑定与 re-export 名存在（fixture 按绑定名注册，注册本身由包级回归验证）。"""
-    import sys
-
     import ov_audit.conftest as audit_cf  # noqa: PLC0415 - smoke 内动态对照
     import ov_browse.conftest as browse_cf
     import ov_credential.conftest as cred_cf
@@ -149,5 +147,9 @@ def test_package_conftest_bindings() -> None:
     assert callable(overview_cf._build_app)
     assert audit_cf.AuditEnv.__name__ == "ModuleEnv"
 
-    # C 类 ov_openviking 零改动：不得出现 _ov_support 依赖
-    assert all(not name.startswith("_ov_support") for name in sys.modules if "ov_openviking" in name and name.endswith("conftest"))
+    # C 类 ov_openviking 零改动：conftest 自包含，不绑定任何 _ov_support 共享件。
+    # 终审 Minor-5 修正：原先按 sys.modules 键名过滤恒真（键名是包路径，永不以 _ov_support
+    # 开头），改为按 conftest 模块 __dict__ 的实际绑定判断。
+    import ov_openviking.conftest as ovk_cf
+
+    assert not any(name.startswith("_ov_support") for name in vars(ovk_cf)), "ov_openviking conftest 必须自包含（不得引用 _ov_support）"
