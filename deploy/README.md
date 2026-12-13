@@ -1,0 +1,152 @@
+# deploy/ —— OpenViking Dashboard（FA 迁移后）部署资产（M20）
+
+5 项部署资产 + 真机验收记录。拓扑：**Nginx / Backend / PostgreSQL / Redis** 四服务容器
++ **PG data volume / 前端静态只读挂载** 两卷（简报 §2 第 5 项为「卷」，非容器）。
+OV（OpenViking 服务端）是**外部服务，不进本编排**——经 `OPENVIKING_BASE_URL` 指向。
+
+## 资产清单
+
+| 文件 | 说明 |
+| --- | --- |
+| `docker-compose.yml` | 4 服务 + 2 卷 + 内网；全部敏感值经 `--env-file`/进程环境注入（`${VAR:?}` 硬校验） |
+| `backend.Dockerfile` | 后端镜像：uv 装依赖（Tsinghua 源）+ `uvicorn "app:create_app" --factory`（容器内 8001，FA 惯例） |
+| `nginx.conf` | `location = /healthz` 根路径精确透传（C1）+ `location ^~ /api/v1` 不 strip 前缀反代 + SPA fallback + 静态缓存 |
+| `.env.production.example` | 环境变量模板（敏感值全部 change-me 占位） |
+| `README.md` | 本文件 |
+
+## 前缀形态（关键约定，M18 评审遗留项）
+
+- FA 后端 OpenAPI paths **无前缀**（`/ov_user/me` 等）；运行期前缀由
+  `settings.ROOT_PATH=/api/v1`（FastAPI `root_path`）承接；
+- Nginx 对 `/api/v1` 反代时 `proxy_pass http://backend:8001;` **不带 URI**——
+  前缀原样透传**不 strip**，由 backend 的 root_path 语义剥离；
+- `/healthz` 保留根路径（红线 #5）：Nginx `location = /healthz` 精确透传，不经 `/api/v1`；
+- `location = /openapi.json` 放行：contract-check（join 门禁）的快照拉取点形如
+  `{base}/openapi.json`，放行它才能对栈零改动跑 `frontend/scripts/contract-check.mjs`。
+
+## 启动步骤
+
+```bash
+# 0) 前置：Docker + Compose；宿主机 frontend/dist（vite 构建产物）
+cd frontend
+pnpm install --frozen-lockfile
+pnpm run build          # 产出 frontend/dist（nginx 只读挂载）
+
+# 1) 准备环境变量：复制模板到仓库外安全位置并填真实值（任何真实密钥不得进 git）
+cp deploy/.env.production.example ~/secrets/ovfa.env   # 逐项替换 change-me
+
+# 2) 起栈（端口默认 18080（HTTP）/ 55434（PG 仅回环），可用 OVFA_HTTP_PORT/OVFA_PG_PORT 覆写；
+#    宿主机 80/8000/55433/6379 常被占用，默认位已避让）
+docker compose -f deploy/docker-compose.yml --env-file ~/secrets/ovfa.env up -d --build
+
+# 3) 就绪验证：五服务 healthy 后（compose ps），透传探活
+curl http://localhost:18080/healthz     # 200 + {"status","db","openviking","version"} 四键
+
+# 4) 登录（form-data，与 M18 contract-check 同形态）
+curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'username=<FIRST_ADMIN_USERNAME>&password=<FIRST_ADMIN_PASSWORD>'
+```
+
+## M19 搬迁衔接（真实部署 / 验收通用）
+
+目标库建议为**空库**；搬迁按 **M19 报告 §6** 指引执行（入口
+`backend/scripts/migrate_legacy_sqlite_to_pg.py`，映射文档
+`backend/scripts/legacy-migration-map.md`）：
+
+1. 空库 schema 自举：启动一次应用（compose 起 backend 即自动走 create_all + stamp head，
+   DEC-042a 官方空库路径），或搬迁命令加 `--setup-schema`；**不要对空库直接
+   `alembic upgrade head`**（M19 §1-A 实证硬失败）；
+2. 搬迁：`M19_CRYPTO_SECRET=<现网旧 .env 的 SECRET_KEY 原值> uv run python scripts/migrate_legacy_sqlite_to_pg.py \
+     --source <现网副本.db> --target postgresql+asyncpg://<user>:<pass>@127.0.0.1:55434/<POSTGRES_DB> \
+     [--dry-run | --replace | --verify]`；
+   - PG 对宿主机发布在 `127.0.0.1:${OVFA_PG_PORT:-55434}`（仅回环），即宿主机可直接跑搬迁脚本；
+   - 也可在容器内等价执行：`docker compose -f deploy/docker-compose.yml exec backend \
+     uv run python scripts/migrate_legacy_sqlite_to_pg.py --source /tmp/... --target postgresql+asyncpg://<user>:<pass>@postgres:5432/<POSTGRES_DB>`；
+3. `OV_CRYPTO_SECRET` 与搬迁验证口令**同为现网旧 `.env` 的 SECRET_KEY 原值**（零重加密兼容）；
+4. **username 冲突**（M19 §6.4）：现网 `admin` 与 `FIRST_ADMIN_USERNAME` 同名时搬迁默认中止——
+   部署时超管名必须与现网错开（推荐），或确认覆盖后加 `--allow-username-clash`；
+5. 搬迁后重启 backend（`docker compose ... restart backend`）完成种子导入、超管同步
+   （`sync_env_admin`）与 OV 角色对账（M9）；随后用前端登录验证 migrated 账号。
+
+## 真实部署边界（验收数据形态 Ruling，简报 §1）
+
+- M20 真机验收用 **FA 种子 + M19 合成搬迁数据**（seed=20261213）近似验收；
+  **真实现网库的正式搬迁由用户在真实部署环境按 M19 报告 §6 执行**——本机验收
+  不代表真库搬迁已完成；
+- OV 是外部服务：本编排只配置 `OPENVIKING_BASE_URL` / `OPENVIKING_ROOT_KEY`，
+  不部署 OV 本体；OV 侧 401 → FA 返回 502 信封（DEC-051，防前端无限刷新循环）；
+- Redis 为 **OV 与 FA 共用单实例**（D4 裁决）：FA 逻辑用 DB 1（`REDIS_DB_NAME=1`）
+  + `ov_dash:` 键前缀，OV 侧用 DB 0——同一 `redis` service 互通，逻辑隔离；
+- 容器健康检查用 `/openapi.json` 而**不是** `/healthz`：`/healthz` 每次调用会对 OV
+  外部服务发真实探针（配了 root key 时一次两个请求），按 10s 间隔会把现网 OV 打成
+  心跳靶子；`/healthz` 只作显式探活（人工/外部监控），不作高频健康检查。
+
+## 生产形态（ENVIRONMENT=prod）注意事项
+
+- prod 下 `CustomHTTPSRedirectMiddleware` 强制 https：**必须边缘 TLS 终结**（nginx
+  加 443 server 块并传 `X-Forwarded-Proto`，可参考 `upstream/fastapiadmin-v3.4.1/docker/nginx/`）
+  ，否则纯 HTTP 访问全量 301；
+- prod 下启动校验（`backend/app/config/validation.py`）要求：`FIRST_ADMIN_*` 成对、
+  `SECRET_KEY`/`OV_CRYPTO_SECRET` 非示例值、`OPENVIKING_ROOT_KEY` 非空——
+  本目录模板的 change-me 占位值必须全部替换；
+- `CAPTCHA_ENABLE` 生产保持 true（默认）；验收/自动化联调注入 `false` 过滑块。
+
+## 真机验收记录（M20.2，2026-12-13）
+
+验收环境：本机 compose 全栈（`ENVIRONMENT=dev` + 临时值环境变量注入，验收后 `down -v`
+清栈不留驻）；验收数据 = FA 种子 + M19 合成搬迁数据（seed=20261213，按 M19 报告 §6
+指引三步执行）。OV 服务端用现网地址（环境变量注入，不落盘/不进 git），全程对现网
+OV 仅 **3 个只读请求**（≤5 预算：healthz 探针 2 + observer 队列 1）。
+
+数据准备（M19 §6 三步 + B 段自举）：
+
+```
+B 段｜自举路径终验（README 迁移约定 #1 + DEC-042a：create_all + stamp head）
+[pg] 目标库已重建（fresh）：openviking_dashboard
+[pg] create_all + stamp head 完成
+[version] alembic_version: pg=b7c3e9f2a8d1 / sqlite=b7c3e9f2a8d1  ✓ 一致
+[tables] sqlite=24 表 / pg=24 表  ✓ 集合一致
+== B 段｜双库自举终验对账 总结果: PASS ==
+
+== M19 搬迁（dry-run，不写库）==
+  tenants            22 → tenants            22
+  dashboard_users    26 → sys_user           26
+                      → ov_user_profile    26（一拆二，FA 新表不保留现网 id）
+  key_records        24 → key_records        24（dashboard_user_id→user_id，DEC-035）
+  audit_logs         26 → audit_logs         26（tenant_id 按 DEC-033 派生）
+  ldap_config        3 → （跳过，D6 裁决不迁；仅计数留痕）
+audit_logs.tenant_id 派生成功行: 23/26（其余 NULL：操作者无团队或为空）
+
+写入完成（单事务），目标行数: tenants 22 / sys_user 26 / ov_user_profile 26 /
+key_records 24 / audit_logs 26 → [OK] 搬迁完成
+
+[1] 行数比对（5 表逐行 ✓）  [2] 外键/约束校验（FK convalidated 8/8、孤儿行 0 ✓）
+[3] 密文可解比对（18 行可解 18、解密失败 0 ✓）
+== verify 总结果: PASS ==
+```
+
+验收 6 步（每步输出摘要；完整原样粘贴见
+`.superpowers/sdd/2026-12-11-fa-migration/task-M20-report.md` §2）：
+
+1. `docker compose -f deploy/docker-compose.yml up -d --build` → 四容器全部 Up 且
+   healthy（postgres/redis/backend 依次 Healthy，nginx 经代理链路探活 Healthy）；
+   backend 启动日志：`alembic upgrade head`（无操作）+ 种子写入 + `已按 .env 配置
+   创建超管账号 ovfa_root` + `OV 权限对账完成：角色 +2、菜单 +23、授权 +20`。
+2. `curl http://localhost:18080/healthz` → `HTTP 200`，
+   `{"status":"degraded","db":true,"openviking":false,"version":null}`——根路径精确
+   透传（C1）；`degraded` 为占位 root key 下 OV 探针降级的合法态，`db=true`。
+3. 登录 → /me（经 Nginx）：`POST /api/v1/system/auth/login`（form-data）→
+   `success=true code=0` 信封 `data.access_token`；`GET /api/v1/ov_user/me`（Bearer）
+   → `HTTP 200`、信封 `data.username=ovfa_root`、`is_env_admin=true`。
+4. contract-check 对栈（**脚本零改动**，base=`http://localhost:18080`）：
+   paths/schemas/三段 smoke 全过，退出码 0。
+5. OV 域冒烟：带 token `GET /api/v1/ov_overview/observer/queue`（占位 root key）→
+   `HTTP 502`，信封 `{"code":502,...,"data":{"ov_status":401},"status_code":502,
+   "success":false}`——DEC-051（OV 401 → FA 502，防前端无限刷新循环）精确命中。
+6. `docker compose -f deploy/docker-compose.yml down -v` → 容器/卷/网络全部移除，
+   本机无 ovfa 残留（既有 `ovfa-dev-pg` 为其他任务容器，未触碰）。
+
+已知边界：真实现网库的正式搬迁按 M19 报告 §6 在真实部署环境执行（本机验收为
+FA 种子 + 合成搬迁数据的近似验收，不代表真库搬迁已完成）；OV 为外部服务依赖；
+Redis 为 OV 与 FA 共用单实例拓扑（FA DB 1 / OV DB 0）。
