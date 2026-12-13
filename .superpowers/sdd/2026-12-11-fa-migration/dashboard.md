@@ -143,7 +143,7 @@
 
 **范围外独立任务（(c) 组 8 条）**：iconify 2612KB 首屏治理、highlight.js 80KB 按需加载、字典/配置缓存 TTL（R6，约 1 人日）、LDAP 认证迁移（D6，未来 module_ov_ldap 独立插件）、FA 多租户基座/UniApp/AI 代码生成/工作流引擎、OV 真机抓包契约再对齐、登录日志 SQLite 不落库（R13）、docs/ 子模块 tag 补打。
 
-**真实部署待办**（deploy/README.md §5.1 + M19 报告 §6）：边缘 TLS 终结（prod HTTPSRedirectMiddleware 未在验收栈激活）、真库搬迁（username 与 FIRST_ADMIN_USERNAME 错开或 §6.4 处置）、LDAP 用户恢复路径（FA 侧重绑定/改密）、搬迁后重启完成种子/超管/权限对账、R4 共用 Redis keyspace 监控观察。
+**真实部署待办**（deploy/README.md §5.1 + M19 报告 §6）：边缘 TLS 终结（prod HTTPSRedirectMiddleware 未在验收栈激活）、真库搬迁（username 与 FIRST_ADMIN_USERNAME 错开或 §6.4 处置）、LDAP 用户恢复路径（FA 侧重绑定/改密）、搬迁后重启完成种子/超管/权限对账、R4 共用 Redis keyspace 监控观察。 另：验收期日志量留观——backend/logs/fastapiadmin.log 验收期间累计 520M 单文件（2026-12-13 清理），真机部署时核对 LOGGER_LEVEL/DEBUG 与请求日志级别避免生产刷盘。
 
 ---
 
