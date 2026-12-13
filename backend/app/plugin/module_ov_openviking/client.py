@@ -52,25 +52,17 @@ async def aclose_shared_clients() -> None:
 def _get_ov_config() -> tuple[str, str, float]:
     """读取 OpenViking 连接配置，返回 ``(base_url, root_key, timeout)``。
 
-    优先读取 FastapiAdmin 的 ``app.config.setting.settings``，字段与现网 ``.env`` 同名：
-    ``OPENVIKING_BASE_URL`` / ``OPENVIKING_ROOT_KEY`` / ``HTTP_TIMEOUT_SECONDS``；在尚未
-    合并 FA 骨架的隔离环境中回落读取旧配置 ``app.core.config.get_settings()``。
+    读取 FastapiAdmin 的 ``app.config.setting.settings``，字段与现网 ``.env`` 同名：
+    ``OPENVIKING_BASE_URL`` / ``OPENVIKING_ROOT_KEY`` / ``HTTP_TIMEOUT_SECONDS``。
+    （终审 Minor-2：原 legacy ``app.core.config`` 回落已随 FA 迁移删除——该模块不存在，
+    回落命中只会抛出更难诊断的 ImportError。）
     """
-    try:
-        from app.config.setting import settings as fa_settings
-    except ImportError:
-        from app.core.config import get_settings
+    from app.config.setting import settings
 
-        legacy = get_settings()
-        return (
-            legacy.openviking_base_url,
-            legacy.openviking_root_key,
-            float(legacy.http_timeout_seconds),
-        )
     return (
-        fa_settings.OPENVIKING_BASE_URL,
-        fa_settings.OPENVIKING_ROOT_KEY,
-        float(fa_settings.HTTP_TIMEOUT_SECONDS),
+        settings.OPENVIKING_BASE_URL,
+        settings.OPENVIKING_ROOT_KEY,
+        float(settings.HTTP_TIMEOUT_SECONDS),
     )
 
 
