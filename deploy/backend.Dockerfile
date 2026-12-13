@@ -5,13 +5,12 @@
 #
 # 形态沿自仓库根 Dockerfile 的 uv 安装惯例（Tsinghua PyPI 源、uv pinned 发布镜像），
 # 入口改为 FA 应用工厂：uvicorn "app:create_app" --factory（M18/M19 实测唯一可用形态）。
-# 参考（只读，不修改）：upstream/fastapiadmin-v3.4.1/docker/backend/Dockerfile——
+# 参考（只读，不修改）：上游 FA v3.4.1 的 docker/backend/Dockerfile（历史快照
+# 1925aac，upstream/ 目录已移除，需要时 git checkout 1925aac -- upstream/ 恢复）——
 # 其「整目录 COPY backend + 非 root 运行 + 预建运行期可写目录」的形态在此沿用。
 #
 # 构建上下文 = 仓库根（compose 里 build.context: ..），仓库根 .dockerignore 已排除
-# .git / upstream 的 node_modules / .venv / .env 等无关与敏感内容。
-# 注：upstream/ 参考树（约 37MB）仍在构建上下文内（评审 M-5）——仅增加构建传输
-# 体积、无安全影响（实际 COPY 范围限定 backend/，upstream 不会进镜像）。
+# .git / node_modules / .venv / .env 等无关与敏感内容。
 # ============================================================================ #
 
 FROM docker.m.daocloud.io/library/python:3.12-slim
