@@ -1,4 +1,10 @@
 # syntax=docker/dockerfile:1.7
+#
+# ⚠️ 已废弃（FA 迁移终审 Minor-1）——本文件是 FA 迁移前的历史构建入口，不再维护：
+# stage 1 仍是 React/npm 时代形态（COPY frontend/package-lock.json + npm ci），而前端
+# 自 M12 起已迁移为 pnpm + Vue3，package-lock.json 已不存在，本文件构建必然失败。
+# 新部署路径见 deploy/（docker-compose.yml + backend.Dockerfile + nginx.conf，
+# 使用说明见 deploy/README.md）。本文件仅作历史参考保留，请勿基于它构建。
 
 # ---------- stage 1: frontend ----------
 FROM docker.m.daocloud.io/library/node:22-alpine AS frontend

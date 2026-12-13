@@ -7,15 +7,22 @@ resources / sessions）以及全局总览（console summary + observer）。
 ## 架构
 
 ```
-┌──────────────┐     /api/v1      ┌────────────────┐   Admin API (root key)   ┌──────────────┐
-│  React SPA   │  ──────────────▶ │  FastAPI 后端   │ ───────────────────────▶ │  OpenViking  │
-│ Vite + antd  │ ◀──────────────  │  + httpx       │   Data API (admin key)   │  Server      │
-└──────────────┘                  │  SQLite (ORM)  │ ◀─────────────────────── │ v0.4.13+     │
-                                  └────────────────┘                          └──────────────┘
+┌────────────────────┐     /api/v1      ┌───────────────────────────┐  Admin/Data API (api_key)  ┌──────────────┐
+│  Vue3 SPA (FA web) │  ──────────────▶ │  FastAPI 后端（FA 基座）    │ ─────────────────────────▶ │  OpenViking  │
+│  Element Plus      │ ◀──────────────  │  + OV 插件六域 42 操作      │                            │  Server      │
+└────────────────────┘                  │  PostgreSQL + Redis       │ ◀───────────────────────── │              │
+                                        └───────────────────────────┘                            └──────────────┘
 ```
 
-- **前端**：React 18 + TypeScript + Vite + Ant Design 5 + React Router + TanStack Query
-- **后端**：FastAPI + SQLAlchemy 2.x (async) + aiosqlite + httpx + JWT(HS256)
+> 以下为 FA 迁移后的现行架构（历史版本的 React SPA / SQLite 形态已废弃）。
+
+- **前端**：Vue 3 + TypeScript + Vite + Element Plus + pnpm + hash Router（`frontend/`，基于 FA web 定制）
+- **后端**：FastAPI Admin v3.4.1 基座（system/monitor 模块 + JWT 会话）+ OpenViking 插件
+  六域（`app/plugin/module_ov_*`：ov_user / ov_tenant / ov_credential / ov_browse /
+  ov_overview / ov_audit），共 42 个 OV 操作
+- **存储**：PostgreSQL（alembic 迁移）+ Redis（会话/缓存）；开发/单测默认 SQLite 双库兼容
+- **部署**：`deploy/` 四服务容器编排（Nginx / Backend / PostgreSQL / Redis，前端静态只读挂载），
+  入口 `deploy/README.md`；仓库根 `Dockerfile` 已废弃不可用，仅留历史参考
 - **身份模型**（与 OpenViking 一致）：
   - `ROOT`：root api_key 仅保存在后端 `.env`，用于 `/api/v1/admin/*`（账户/用户/密钥管理）
   - `ACCOUNT ADMIN`：创建租户时 OpenViking 返回的账户管理员 key，由后端**加密落库**，
@@ -25,6 +32,9 @@ resources / sessions）以及全局总览（console summary + observer）。
   + `X-OpenViking-Account` / `X-OpenViking-User` 头）
 
 ## 目录结构
+
+> 历史参考：以下为 FA 迁移前的旧布局，现行布局为 `backend/app/{core,modules,plugin,common,utils}`
+> 与 `frontend/src/{api,components,layouts,router,stores,views,utils}`（FA web 结构）。
 
 ```
 backend/
@@ -46,6 +56,9 @@ frontend/
 ```
 
 ## 启动
+
+> 历史参考：以下启动方式为旧形态；现行部署走 `deploy/docker-compose.yml`（见 `deploy/README.md`），
+> 本地开发后端 `uv run uvicorn app:create_app --factory`，前端 `pnpm dev`。
 
 后端：
 
