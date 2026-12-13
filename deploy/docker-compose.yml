@@ -1,0 +1,156 @@
+# ============================================================================ #
+# OpenViking Dashboard（FA 迁移后）部署编排——M20
+#
+# 4 服务容器 + 2 卷 + 1 内网（简报 §2 拓扑：Nginx / Backend / PostgreSQL / Redis，
+# 第 5 项为「卷」而非容器；OV 是外部服务不进本编排，见 deploy/README.md §边界）。
+#
+# 使用方式（全部敏感值经环境变量注入，模板见 deploy/.env.production.example）：
+#   docker compose -f deploy/docker-compose.yml --env-file <你的env文件> up -d --build
+#   docker compose -f deploy/docker-compose.yml --env-file <你的env文件> down -v
+#
+# 端口纪律：宿主机 80 / 8000 常被占用、55433 已被本机 ovfa-dev-pg 占用、6379 已被
+# 本机 Redis 占用——默认映射选非冲突位 18080（HTTP）与 55434（PG，仅回环，供宿主机
+# 跑 M19 搬迁脚本）；可用 OVFA_HTTP_PORT / OVFA_PG_PORT 覆写。
+# ============================================================================ #
+
+name: ovfa
+
+services:
+  # ==================== PostgreSQL（FA 主库） ====================
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      POSTGRES_USER: "${POSTGRES_USER:?错误-请设置 POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?错误-请设置 POSTGRES_PASSWORD}"
+      POSTGRES_DB: "${POSTGRES_DB:?错误-请设置 POSTGRES_DB}"
+    ports:
+      # 仅回环：供宿主机执行 M19 搬迁/验证脚本（backend/scripts/migrate_legacy_sqlite_to_pg.py）
+      - "127.0.0.1:${OVFA_PG_PORT:-55434}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - ovfa
+
+  # ==================== Redis（OV 与 FA 共用单实例，D4 裁决） ====================
+  # FA 用 DB 1（REDIS_DB_NAME=1）+ ov_dash: 前缀，OV 侧逻辑用 DB 0——共用实例、逻辑隔离。
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?错误-请设置 REDIS_PASSWORD}"
+    # compose 插值直填实际口令（exec 形式无 shell，不能用 $$ 环境引用；与 upstream 惯例一致）
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks:
+      - ovfa
+
+  # ==================== Backend（FA FastAPI） ====================
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/backend.Dockerfile
+    image: ovfa-backend:${OVFA_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      # 运行环境：dev＝验收/内网（无 TLS 终结时必须 dev，否则 HTTPSRedirectMiddleware
+      # 会把 HTTP 全量 301）；prod＝真实部署（需边缘 TLS 终结，见 README §生产形态）
+      ENVIRONMENT: "${ENVIRONMENT:?错误-请设置 ENVIRONMENT（dev 验收 / prod 生产）}"
+      # 前缀形态（M18 评审遗留项定死）：FA OpenAPI paths 无前缀，root_path 语义由
+      # settings.ROOT_PATH 承接——nginx 反代不 strip /api/v1，这里必须保持 /api/v1
+      ROOT_PATH: /api/v1
+      # PostgreSQL（compose 内 service 名互通）
+      DATABASE_TYPE: postgres
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_USER: ${POSTGRES_USER}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      DATABASE_NAME: ${POSTGRES_DB}
+      # Redis（共用单实例，FA 落 DB 1）
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_DB_NAME: "1"
+      # 认证与加密密钥（全部必填，模板见 deploy/.env.production.example）
+      SECRET_KEY: "${SECRET_KEY:?错误-请设置 SECRET_KEY（openssl rand -hex 32）}"
+      OV_CRYPTO_SECRET: "${OV_CRYPTO_SECRET:?错误-请设置 OV_CRYPTO_SECRET（旧版 .env 的 SECRET_KEY 原值）}"
+      # OpenViking 外部服务（不进本编排；根 key 仅为占位注入位，不落 git）
+      OPENVIKING_BASE_URL: "${OPENVIKING_BASE_URL:?错误-请设置 OPENVIKING_BASE_URL}"
+      OPENVIKING_ROOT_KEY: ${OPENVIKING_ROOT_KEY:-}
+      # .env 权威超管（成对必填；搬迁目标库请与现网 username 错开，见 M19 §6.4）
+      FIRST_ADMIN_USERNAME: "${FIRST_ADMIN_USERNAME:?错误-请设置 FIRST_ADMIN_USERNAME}"
+      FIRST_ADMIN_PASSWORD: "${FIRST_ADMIN_PASSWORD:?错误-请设置 FIRST_ADMIN_PASSWORD}"
+      # 演示模式关闭（简报 §2）；CAPTCHA 默认开（生产），验收/联调注入 false 过滑块
+      DEMO_ENABLE: "false"
+      CAPTCHA_ENABLE: ${CAPTCHA_ENABLE:-true}
+      LOGGER_LEVEL: ${LOGGER_LEVEL:-INFO}
+      # 生产 CORS 白名单（dev 不需要；prod 建议显式配置）
+      PROD_CORS_ORIGINS: ${PROD_CORS_ORIGINS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # 用 /openapi.json 而非 /healthz 做容器健康检查：/healthz 每次调用会对 OV 外部
+      # 服务发起真实探针（配了 OPENVIKING_ROOT_KEY 时一次两个请求），按 10s 间隔会把
+      # 现网生产 OV 打成心跳靶子；/openapi.json 零外部依赖、进程在即 200。
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/openapi.json', timeout=5).status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      - ovfa
+
+  # ==================== Nginx（前端静态 + 反代 + /healthz 透传） ====================
+  nginx:
+    image: nginx:1.27.4-alpine
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${OVFA_HTTP_PORT:-18080}:80"
+    volumes:
+      # 前端静态（vite 构建产物，宿主机先 `pnpm run build`，见 README）；只读挂载
+      - ../frontend/dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      # 经代理链路探 /openapi.json：同时验证 nginx 自身配置与 backend 可达性，
+      # 不用 /healthz（理由同 backend healthcheck：避免心跳打外部 OV）
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/openapi.json || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - ovfa
+
+# ==================== 持久化卷 ====================
+volumes:
+  pg_data:
+  redis_data:
+
+# ==================== 网络 ====================
+networks:
+  ovfa:
+    driver: bridge
