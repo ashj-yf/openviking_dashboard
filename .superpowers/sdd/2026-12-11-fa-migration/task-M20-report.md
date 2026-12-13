@@ -2,7 +2,7 @@
 
 ## §0 状态与基点
 
-- **状态：DONE_WITH_CONCERNS**（5 项部署资产交付、真机验收 6 步全过、对现网 OV 3 个只读请求 ≤5 预算；简报 2 处偏差按实拉裁定、若干非阻塞关切见 §6）
+- **状态：DONE_WITH_CONCERNS**（5 项部署资产交付、真机验收 6 步全过、对现网 OV 5 个只读请求恰卡 ≤5 预算上限——评审 I-1 更正后口径，见文末修复轮 1 节；简报 2 处偏差按实拉裁定、若干非阻塞关切见 §6）
 - 基点：`6008e09`（开工硬检查：worktree 根 `D:/python-workspace/openviking_dashboard/.claude/worktrees/agent-ad9423c2924718e5b` ✓ 非控制器工作区；HEAD 非 `6008e09` 时已 `git merge 6008e09 --no-edit` 对齐并复核 ✓；`git status --porcelain` 干净 ✓）
 - 改动面：`deploy/`（5 个新文件）+ 本报告；`backend/app/`、`upstream/`、`docs/`、`frontend/src/`、`frontend/contract/`、`frontend/scripts/contract-check.mjs` **零改动**（contract-check 对栈零改动跑通，理由见 §6-3）；前端构建触发的两个自动生成 dts 已还原（`git checkout --`，未入提交）
 
@@ -262,7 +262,7 @@ $ FIRST_ADMIN_USERNAME=ovfa_root FIRST_ADMIN_PASSWORD=<临时值> \
 CONTRACT_CHECK_EXIT=0
 ```
 
-**判定 ✓**：42-path 快照对栈全绿，退出码 0，`frontend/scripts/contract-check.mjs` **零改动**（适配靠 nginx 放行 `location = /openapi.json`，见 §6-3；M18 报告 §2 的「base 直连 backend 根」约束在栈上等价成立）。
+**判定 ✓**：42-path 快照对栈全绿，退出码 0，`frontend/scripts/contract-check.mjs` **零改动**（适配靠 nginx 放行 `location = /openapi.json`，见 §6-3；M18 报告 §2 的「base 直连 backend 根」约束在栈上等价成立）。注意：本步自带的 healthz smoke（`contract-check.mjs:164` 无条件 `fetch ${base}/healthz`）对现网 OV 产生 2 个只读请求（healthz 探针），计入预算（评审 I-1）。
 
 ### 2.5 验收步 5｜OV 域冒烟（DEC-051 断言）
 
@@ -273,7 +273,7 @@ $ curl -s -w "\nOV_SMOKE_HTTP=%{http_code}\n" -H "Authorization: Bearer <token>"
 OV_SMOKE_HTTP=502
 ```
 
-**判定 ✓**：占位 root key 被现网 OV 拒绝（UNAUTHENTICATED）→ FA 侧 DEC-051 精确命中——HTTP 502 + `code=502` + `status_code=502` + `success=false` + `data.ov_status=401`（`module_ov_openviking/errors.py::openviking_error_handler`）。对现网 OV 全程仅 **3 个只读 GET**（步 2 healthz 探针 2 + 本步 1），≤5 预算。
+**判定 ✓**：占位 root key 被现网 OV 拒绝（UNAUTHENTICATED）→ FA 侧 DEC-051 精确命中——HTTP 502 + `code=502` + `status_code=502` + `success=false` + `data.ov_status=401`（`module_ov_openviking/errors.py::openviking_error_handler`）。对现网 OV 全程共 **5 个只读 GET**（明细：步 2 healthz 探针 2 + 步 4 contract-check 自带 healthz smoke 2 + 本步 1），恰卡 ≤5 预算上限——评审 I-1 更正（原报 3 个系漏计步 4；contract-check 的 healthz smoke 计入预算，任何复跑将突破预算）。
 
 **简报路径偏差**：简报 §2.5 写 `/api/v1/ov_overview/queue`——实拉无此路径；`queue` 为 Observer 七组件之一（queue/models/retrieval/system/vikingdb/filesystem/lock），实际路径 `/api/v1/ov_overview/observer/{component}`（契约快照在编），按 M18 先例实拉裁定取 `/ov_overview/observer/queue`。
 
@@ -344,7 +344,7 @@ location /               { try_files $uri $uri/ /index.html; }# SPA history fall
 ## §4 裁定确认（验收数据形态 Ruling）
 
 - **裁定原文**（简报 §1）：真实现网库副本不在本机（远程部署），真机验收用 **FA 种子 + M19 合成搬迁数据**近似验收（compose 起 PG → 自举 → 搬迁合成库 → smoke 全链）；真实现网库的正式搬迁由用户在真实部署环境按 M19 报告 §6 指引执行；OV 服务端用现网地址（`OPENVIKING_BASE_URL` 配置，OV 不进本编排）。
-- **M20 执行确认**：按裁定逐条落地——夹具 `make_legacy_fixture_db.py --seed 20261213`（22 团队/26 用户/24 key/26 审计，可复现）；schema 自举走 DEC-042a 官方空库路径（B 段，24 表对账 PASS）；搬迁三步（dry-run/搬迁/--verify）按 M19 §6 全 PASS；OV 用现网地址 + 占位 root key（3 个只读请求验证 DEC-051 透传语义）。**真实现网库搬迁不在本任务完成**（边界见 §5）。
+- **M20 执行确认**：按裁定逐条落地——夹具 `make_legacy_fixture_db.py --seed 20261213`（22 团队/26 用户/24 key/26 审计，可复现）；schema 自举走 DEC-042a 官方空库路径（B 段，24 表对账 PASS）；搬迁三步（dry-run/搬迁/--verify）按 M19 §6 全 PASS；OV 用现网地址 + 占位 root key（5 个只读请求，步 2=2、步 4=2、步 5=1，验证 DEC-051 透传语义；评审 I-1 更正后口径）。**真实现网库搬迁不在本任务完成**（边界见 §5）。
 
 ## §5 已知边界与真实部署待办
 
@@ -360,7 +360,7 @@ location /               { try_files $uri $uri/ /index.html; }# SPA history fall
 ### 5.2 边界声明
 
 - 验收栈为 `ENVIRONMENT=dev` + 临时凭据（全环境变量注入、临时文件在仓库外并已删除）；`change-me` 模板值未在 prod 校验下实测（prod 校验逻辑见 `backend/app/config/validation.py`，非本任务改动面）。
-- 对现网 OV 的观察仅限 3 个只读 GET 的响应码/信封形态；未对现网做任何写操作。
+- 对现网 OV 的观察仅限 5 个只读 GET 的响应码/信封形态（步 2=2、步 4=2、步 5=1）；未对现网做任何写操作。
 
 ## §6 非阻塞关切
 
@@ -382,3 +382,36 @@ location /               { try_files $uri $uri/ /index.html; }# SPA history fall
 | `3f00217` | feat(deploy): docker compose 编排——4 服务容器 + 双卷，敏感值全环境变量注入 |
 | `e794a35` | feat(deploy): 生产环境变量模板——敏感值 change-me 占位与填值纪律 |
 | 随本报告 | docs(deploy): README 启动/搬迁衔接/边界 + 真机验收记录 + M20 报告 |
+
+## 修复轮 1（评审 `task-M20-review.md`：Needs fixes，1 Important + 6 Minor；全部落地）
+
+### I-1（Important，必修）：OV 请求预算计数更正——3 → 5
+
+- **承认漏计**：验收步 4 contract-check 自带 healthz smoke（`contract-check.mjs:164` 无条件 `fetch ${base}/healthz`）计入预算——评审证据链核实无误（`health.py:84-114` 每次 /healthz = `GET /api/v1/debug/health` + `GET /health` 2 个 OV 外部请求；`client.py:296-308` root_client() 对非空 key 无本地短路）。本报告 §6-4 关切（healthz 每调用 2 个 OV 请求）与预算计数同源知识，后者漏用。
+- **更正后计数：5 个**（步 2 healthz 探针 2 + 步 4 contract-check healthz smoke 2 + 步 5 observer 队列 1），恰卡 ≤5 预算上限；**contract-check 的 healthz smoke 计入预算，任何复跑将突破预算**。
+- **落点**：报告 §0 状态行、§2.4 判定行（补计数说明）、§2.5 判定行、§4 执行确认、§5.2 边界声明、`deploy/README.md` 验收记录段——六处全部更正为 5 并列明细。验收结论与部署资产不受影响（评审同判定）。
+
+### Minor 逐项处置
+
+| 项 | 处置 |
+| --- | --- |
+| M-1 | `deploy/docker-compose.yml` redis command 显式追加 `--maxmemory-policy noeviction`（禁 allkeys-* 红线不再靠默认值隐式满足）；config 干跑渲染确认 `--maxmemory-policy` 进 redis 命令 |
+| M-2 | backend `REDIS_HOST: redis` → `${REDIS_HOST:-redis}`（D4 拆分独立实例配置口显式留出）；config 干跑渲染确认模板未定义时回落 `redis` |
+| M-3 | `.env.production.example` 开关节补注记：「ROOT_PATH（=/api/v1）与 DEMO_ENABLE（=false）已在 docker-compose.yml 定死，勿在本 env 文件设置」；compose 硬编码形态保持不变 |
+| M-4 | `deploy/nginx.conf` `location = /healthz` 与 `location = /openapi.json` 各补 `proxy_http_version 1.1;`（与 `^~ /api/v1` 一致）；静态一致性（compose config 不校验 nginx.conf），另以 `nginx -t` 容器静态校验兜底（见下） |
+| M-5 | `deploy/backend.Dockerfile` 头注补注记：upstream/ 参考树（约 37MB）仍在构建上下文内，仅增构建传输体积、无安全影响（COPY 范围限定 backend/，upstream 不进镜像） |
+| M-6 | `deploy/README.md` §生产形态 补运维注记：`/openapi.json` 免鉴权放行使 162 paths 全量文档性暴露，生产可按需删除/注释该 location，contract-check 需要时临时打开 |
+
+### 覆盖验证（修复纪律 1）
+
+```
+$ cd deploy && docker compose -f docker-compose.yml --env-file .env.production.example config --quiet; echo "CONFIG_DRYRUN_EXIT=$?"
+CONFIG_DRYRUN_EXIT=0                       # M-1/M-2/M-3 触及 compose/env 解析 → exit 0 ✓
+
+$ docker run --rm --add-host=backend:127.0.0.1 \
+    -v deploy/nginx.conf:/etc/nginx/nginx.conf:ro nginx:1.27.4-alpine nginx -t
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful   # M-4 静态校验兜底 ✓
+```
+
+config 干跑同时渲染复核：redis 命令含 `--requirepass change-me-redis-password --maxmemory-policy noeviction`（M-1）、backend env `REDIS_HOST: redis`（M-2，模板未定义键回落默认值成立）。未复跑全栈验收（I-1 证实预算已卡 5 上限，不宜再耗现网 OV 请求；本轮改动均为配置显式化与文档更正，无运行时行为变化）。

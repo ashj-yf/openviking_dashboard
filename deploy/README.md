@@ -91,13 +91,18 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
   `SECRET_KEY`/`OV_CRYPTO_SECRET` 非示例值、`OPENVIKING_ROOT_KEY` 非空——
   本目录模板的 change-me 占位值必须全部替换；
 - `CAPTCHA_ENABLE` 生产保持 true（默认）；验收/自动化联调注入 `false` 过滑块。
+- `/openapi.json` 免鉴权放行（contract-check 对栈拉取点）使后端 162 paths 全量文档性
+  暴露：生产可按需在 nginx 删除/注释 `location = /openapi.json` 关闭，contract-check
+  需要时临时打开（评审 M-6 运维注记）。
 
 ## 真机验收记录（M20.2，2026-12-13）
 
 验收环境：本机 compose 全栈（`ENVIRONMENT=dev` + 临时值环境变量注入，验收后 `down -v`
 清栈不留驻）；验收数据 = FA 种子 + M19 合成搬迁数据（seed=20261213，按 M19 报告 §6
 指引三步执行）。OV 服务端用现网地址（环境变量注入，不落盘/不进 git），全程对现网
-OV 仅 **3 个只读请求**（≤5 预算：healthz 探针 2 + observer 队列 1）。
+OV 共 **5 个只读请求**（恰卡 ≤5 预算上限；明细：步 2 healthz 探针 2 + 步 4
+contract-check 自带 healthz smoke 2 + 步 5 observer 队列 1——评审 I-1 更正，原报
+3 个系漏计步 4；contract-check 的 healthz smoke 计入预算，任何复跑将突破预算）。
 
 数据准备（M19 §6 三步 + B 段自举）：
 
