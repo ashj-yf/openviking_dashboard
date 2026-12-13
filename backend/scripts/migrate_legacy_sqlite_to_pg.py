@@ -428,7 +428,7 @@ async def migrate(source_path: Path, target_url: str, dry_run: bool, replace: bo
                 raise SystemExit(f"[FAIL] username 冲突（目标库已存在）: {clash}。请先裁定处理方式（M20 指引 §6），本次零写入。")
             for t in MIGRATED_TABLES:
                 if rows[t]:
-                    await conn.execute(text(INSERT_SQLS[t]), rows[t], executemany=True)
+                    await conn.execute(text(INSERT_SQLS[t]), rows[t])  # 列表参数 → SQLAlchemy 自动 executemany
             for t in SEQUENCE_TABLES:
                 seq = (await conn.execute(text("SELECT pg_get_serial_sequence(:t, 'id')"), {"t": t})).scalar_one()
                 max_id = (await conn.execute(text(f"SELECT COALESCE(MAX(id), 0) FROM {t}"))).scalar_one()
