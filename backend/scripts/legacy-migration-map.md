@@ -136,8 +136,10 @@ FA 新表，不保留现网 id（INSERT 省略 id，序列自增）；以 `user_
    未开 pragma foreign_keys 时理论可悬挂）→ 派生失败置 NULL，报告关切。
 7. **`key_records.dashboard_user_id → user_id` 改名**：DEC-035 已裁定，非歧义，记录备查。
 8. **username 唯一冲突**：目标库若已有 `.env` 权威超管（`FIRST_ADMIN_USERNAME`，
-   现网默认同为 `admin`）与现网 `admin` 同名 → 脚本显式中止并列出冲突名（单事务，
-   无半写）；M20 执行前需先裁定：改 env 超管名 / 预建库不跑 bootstrap / 逐行排除。
+   现网默认同为 `admin`）与现网同名 → **默认中止零写入**（TRUNCATE 前快照检查；修复轮 1 /
+   I-1 前实现把查询放在 TRUNCATE 后的同事务内，PG 事务内可见截断后空表 → 恒过不可达，已修复）；
+   `--allow-username-clash` 显式放行（警告后继续，同名行随 TRUNCATE 清除并以现网行覆盖，决策归操作者）。
+   M20 执行前仍需按任务报告 §6.4 预裁定：改 env 超管名错开 / 目标库暂不配置 FIRST_ADMIN_*。
 9. **`must_change_password` server_default**：FA 有 `DEFAULT false`，搬迁行显式带
    现网值，不依赖 server_default。
 10. **FA 新增列的填充值**：`uuid` 新生成；`gender='2'`（FA 默认）；

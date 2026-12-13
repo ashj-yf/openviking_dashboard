@@ -19,10 +19,15 @@
         --target postgresql+asyncpg://user:pass@host:port/db [选项]
 
 - ``--dry-run``：只打印映射与行数，不写库（幂等自证）；
-- ``--setup-schema``：目标库为空库时先跑 ``alembic upgrade head``（默认只校验 schema 版本）；
+- ``--setup-schema``：目标库为空库时先走官方自举路径（create_all + stamp head，README 迁移
+  约定 #1 / DEC-042a；默认只校验 schema 版本，**不**直接跑 alembic upgrade head——空库会因根
+  迁移面向旧库的约束收敛操作而失败）；
 - ``--replace``：目标五表非空时先 TRUNCATE 再搬（TRUNCATE ... CASCADE 会连带
   sys_user_roles / sys_user_positions / sys_notice_read 等派生表，均为启动期可再生成数据）；
-- ``--verify``：搬迁后三项比对（行数 / 外键 / 密文可解），也可对既有搬迁结果单独执行；
+- ``--allow-username-clash``：现网 username 与目标库既有行（如 .env 权威超管）同名时默认中止
+  零写入（TRUNCATE **前**快照检查）；本开关显式放行（警告后继续，覆盖决策归操作者）；
+- ``--verify``：**单独**执行三项比对（行数 / 外键 / 密文可解；与搬迁互斥分流，搬迁完成后需
+  另起一次 ``--verify`` 运行）；
 - 加密口令：``--crypto-secret`` 或环境变量 ``M19_CRYPTO_SECRET``（= 现网旧 ``SECRET_KEY``
   原值），只在内存使用，绝不打印/落盘。
 
@@ -360,7 +365,7 @@ def run_schema_setup(target_url: str) -> None:
     out("[schema] 空库自举完成（create_all + stamp head，README 迁移约定 #1）")
 
 
-async def migrate(source_path: Path, target_url: str, dry_run: bool, replace: bool, setup_schema: bool) -> None:
+async def migrate(source_path: Path, target_url: str, dry_run: bool, replace: bool, setup_schema: bool, allow_username_clash: bool) -> None:
     """执行搬迁主流程（dry-run 只读；真实写入单事务）。
 
     参数:
@@ -369,6 +374,7 @@ async def migrate(source_path: Path, target_url: str, dry_run: bool, replace: bo
     - dry_run (bool): 只打印映射与行数，不写库。
     - replace (bool): 目标五表非空时 TRUNCATE 后重搬。
     - setup_schema (bool): 目标库为空库时先走官方自举路径（create_all + stamp head）。
+    - allow_username_clash (bool): username 冲突时显式放行（默认命中即中止零写入）。
     """
     if make_url(target_url).drivername.split("+")[0] != "postgresql":
         raise SystemExit("[FAIL] --target 必须是 PostgreSQL 连接串（postgresql+asyncpg://…）")
@@ -416,16 +422,25 @@ async def migrate(source_path: Path, target_url: str, dry_run: bool, replace: bo
         if non_empty and not replace:
             raise SystemExit(f"[FAIL] 目标表非空: {non_empty}。请换空库/重建，或确认后加 --replace（将 TRUNCATE 五表 CASCADE）。")
         if non_empty:
-            out(f"[--replace] 将 TRUNCATE {', '.join(MIGRATED_TABLES)} CASCADE（连带 sys_user_roles/sys_user_positions/sys_notice_read 等派生表）")
+            out(f"[--replace] 将 TRUNCATE {', '.join(MIGRATED_TABLES)} CASCADE（现有行数 {non_empty}，.env 权威超管等种子行一并清除；连带 sys_user_roles/sys_user_positions/sys_notice_read 等派生表）")
+
+        # username 唯一冲突前置检查：按 TRUNCATE **前**快照比较（修复轮 1 / I-1：原实现把查询放在
+        # TRUNCATE 之后的同事务内，PG 事务内可见截断后空表 → 恒过不可达）。默认命中即中止零写入
+        # （报告 §6.4 / 映射文档 §6-8 承诺）；--allow-username-clash 显式放行（警告后继续，覆盖决策归操作者）。
+        async with engine.connect() as conn:
+            pre_existing_names = set((await conn.execute(text("SELECT username FROM sys_user"))).scalars())
+        clash = sorted({r["username"] for r in rows["sys_user"]} & pre_existing_names)
+        if clash:
+            if not allow_username_clash:
+                raise SystemExit(
+                    f"[FAIL] username 冲突（目标库已存在，TRUNCATE 前快照）: {clash}。默认中止零写入；"
+                    "处置见任务报告 §6.4（改 .env 超管名错开 / 目标库暂不配置 FIRST_ADMIN_*；确认接受覆盖时加 --allow-username-clash）。"
+                )
+            out(f"[WARN] --allow-username-clash：目标库已有同名 username {clash}，将随 TRUNCATE 清除并以现网行覆盖，继续执行")
 
         async with engine.begin() as conn:
             if non_empty:
                 await conn.execute(text(f"TRUNCATE TABLE {', '.join(MIGRATED_TABLES)} CASCADE"))
-            # username 唯一冲突前置检查：目标库已有的 username（如 .env 权威超管）与现网集合相交即中止
-            existing_names = set((await conn.execute(text("SELECT username FROM sys_user"))).scalars())
-            clash = sorted({r["username"] for r in rows["sys_user"]} & existing_names)
-            if clash:
-                raise SystemExit(f"[FAIL] username 冲突（目标库已存在）: {clash}。请先裁定处理方式（M20 指引 §6），本次零写入。")
             for t in MIGRATED_TABLES:
                 if rows[t]:
                     await conn.execute(text(INSERT_SQLS[t]), rows[t])  # 列表参数 → SQLAlchemy 自动 executemany
@@ -540,6 +555,10 @@ async def verify(source_path: Path, target_url: str, crypto_secret: str | None) 
                 out(f"  密文行: {len(rows)}；可解: {len(rows) - len(failures)}；解密失败: {len(failures)}  {'✓' if not failures else '✗ ' + '; '.join(failures[:10])}")
                 if lengths:
                     out(f"  明文形态（仅元数据）: sk- 前缀 {prefix_ok}/{len(lengths)}；长度区间 [{min(lengths)}, {max(lengths)}]")
+                # 形态口径（修复轮 1 / M-4）：key 由 OpenViking 服务端签发，现网 extract_user_key 对
+                # 响应字段（key/api_key/user_key/apiKey）无前缀假定，M3 黄金向量亦含非 sk- 形态——
+                # sk- 计数为形态观察项，不作失败判据；失败判据仅「不可解 / 空明文」。
+                out("  明文形态口径: sk- 前缀为观察项不判失败（OV 签发 key 无前缀假定，证据见任务报告修复轮 1 / M-4）；失败判据 = 不可解或空明文")
         out("== verify 总结果: " + ("PASS" if ok else "FAIL") + " ==")
         return ok
     finally:
@@ -555,16 +574,17 @@ def main() -> None:
     parser.add_argument("--source", required=True, help="现网 SQLite 库文件路径")
     parser.add_argument("--target", required=True, help="FA PostgreSQL 连接串 postgresql+asyncpg://user:pass@host:port/db")
     parser.add_argument("--dry-run", action="store_true", help="只打印映射与行数，不写库")
-    parser.add_argument("--replace", action="store_true", help="目标五表非空时 TRUNCATE 后重搬（CASCADE 连带派生表）")
-    parser.add_argument("--setup-schema", action="store_true", help="目标为空库时先跑 alembic upgrade head")
-    parser.add_argument("--verify", action="store_true", help="执行三项比对（行数/外键/密文可解），可与搬迁同跑或单独跑")
+    parser.add_argument("--replace", action="store_true", help="目标五表非空时 TRUNCATE 后重搬（CASCADE 连带派生表，种子行一并清除）")
+    parser.add_argument("--allow-username-clash", action="store_true", help="现网 username 与目标库同名时放行（默认命中即中止零写入，TRUNCATE 前快照检查）")
+    parser.add_argument("--setup-schema", action="store_true", help="目标为空库时先自举（create_all + stamp head，README 迁移约定 #1；空库直跑 alembic upgrade 会失败）")
+    parser.add_argument("--verify", action="store_true", help="单独执行三项比对（行数/外键/密文可解；与搬迁互斥分流，搬迁后另起一次运行）")
     parser.add_argument("--crypto-secret", default=None, help=f"现网旧 SECRET_KEY 原值（verify 第 3 项用）；优先取环境变量 {SECRET_ENV}")
     args = parser.parse_args()
     secret = args.crypto_secret or os.getenv(SECRET_ENV)
     if args.verify:
         good = asyncio.run(verify(Path(args.source), args.target, secret))
         sys.exit(0 if good else 2)
-    asyncio.run(migrate(Path(args.source), args.target, args.dry_run, args.replace, args.setup_schema))
+    asyncio.run(migrate(Path(args.source), args.target, args.dry_run, args.replace, args.setup_schema, args.allow_username_clash))
 
 
 if __name__ == "__main__":
