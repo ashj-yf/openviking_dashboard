@@ -23,7 +23,7 @@
 | P5 前端重写 | M12–M15 | 15.0 | 15.0 / 15.0 | ✅ 完成（M12、M13p、M13a–M13c、M14a–M14c、M15a、M15b 全部合入） |
 | P6 测试重建 | M16–M18 | 10.0 | 5.0 / 10.0 | 🔄 进行中（M16 ✅、M17 ✅、M18 ✅ 全闭环） |
 | P7 数据与部署 | M19–M20 | 6.0 | 6.0 / 6.0 | ✅ 完成（M19 ✅、M20 ✅ 全闭环——deploy/ 五件交付+真机验收 6 步全过） |
-| **合计** | **M1–M20（M8 跳过）** | **40.5 (41.5)** | **34.0 / 40.5（84.0%）** | 🔵 执行中（**M1–M7、M9–M20 全部完成，M8 跳过**——实现面收官；仅剩全分支终审+收尾） |
+| **合计** | **M1–M20（M8 跳过）** | **40.5 (41.5)** | **34.0 / 40.5（84.0%）** | ✅ **全部完成**（M1–M7、M9–M20 实现+评审+合入全闭环，M8 跳过；全分支终审 Ready to merge、fix wave 闭环、feat/fa-migration 分支就绪） |
 
 **启动前置**：✅ **D1–D7 与前置架构裁决 C1–C4 已于 2026-12-12 全部拍板**，阻塞解除，可立即启动 **M1**。
 
@@ -122,6 +122,31 @@
 
 ---
 
+## 五a、终审留观清单（合并后跟踪，2026-12-13 全分支终审定诊）
+
+> 完整分诊表与处方见 `final-review-report.md`（终审 §2/§4）与 `final-fix-wave-review.md`。终审裁决 Ready to merge — Yes：(a) 合并前必修 = 空；以下 (b) 组留观摘要 + (c) 组范围外。fix wave 已修 Issues 1-5（根 Dockerfile/README 废弃标注、client.py fallback 删除、exceptions.py PROD 收口、get_current_user ctx 设置、smoke 恒真断言）。
+
+**后端 core/plugin（按优先级）**：
+1. ctx 仅覆盖 HTTP 认证路由——登录端点/无认证路由/WebSocket 操作日志 username 仍 "unknown"（上游消费点语义一致的预期形态；运维反馈无法追责时另立项）
+2. `password_util.py:77` 空哈希分支 ERROR 级日志 → 降 warning（M19 哨兵方案已消解 LDAP flood 主场景）
+3. 密码两域口径：OV 域最小长度 8（前端+OV schema）vs FA settings 6——OV 域自洽=现网 parity；统一时让 OV schema 读配置
+4. `useSettingsHandlers.ts:113` dead aiAssistant handler（收益小于风险）
+5. AST 护栏增强（漏 `from app import plugin`/相对导入/importlib 字符串形态——纵深防御增强项）
+6. M4 client.py ×5 注释/断言级（停机 RuntimeError 注释、stream except 覆盖消费体、timeout=0 语义、conftest E402、并发断言——M16 已闭环停机路径）
+7. M2 死代码余量与 verbatim 恢复文件重复用例——**接受现状不 dedupe**（复原纪律）
+8. M2 StaticFiles 无 SPA fallback（hash router 下 moot）、`test_m2_skeleton.py:212` 断言空洞
+9. M16 Minor-7 + M19/M3 并发时序偶发（单跑全过、非测试缺陷，PG 门禁复现即升级排查）
+
+**前端（M13a/M13c/M14b/M14c 约 20 条 UI parity 微差与测试增强）**：SyncReportModal 空开无 loading、close-on-click-modal 口径、图标未移植、seed tag 色差、trim-before-send、en 意译等——M17 终局审计（220 块行为缺口 0）兜底，逐条不立项。
+
+**流程项**：vite 重写 auto-imports.d.ts/components.d.ts 行尾噪声（cherry-pick 前 checkout 丢弃）；M1 contract-mapping 文档精度 ×4（对账表已冻结使用且 42×49 正确）。
+
+**范围外独立任务（(c) 组 8 条）**：iconify 2612KB 首屏治理、highlight.js 80KB 按需加载、字典/配置缓存 TTL（R6，约 1 人日）、LDAP 认证迁移（D6，未来 module_ov_ldap 独立插件）、FA 多租户基座/UniApp/AI 代码生成/工作流引擎、OV 真机抓包契约再对齐、登录日志 SQLite 不落库（R13）、docs/ 子模块 tag 补打。
+
+**真实部署待办**（deploy/README.md §5.1 + M19 报告 §6）：边缘 TLS 终结（prod HTTPSRedirectMiddleware 未在验收栈激活）、真库搬迁（username 与 FIRST_ADMIN_USERNAME 错开或 §6.4 处置）、LDAP 用户恢复路径（FA 侧重绑定/改密）、搬迁后重启完成种子/超管/权限对账、R4 共用 Redis keyspace 监控观察。
+
+---
+
 ## 六、变更日志（append-only）
 
 | 日期 | 事件 |
@@ -149,3 +174,4 @@
 | 2026-12-13 | **M15b/M17 闭环、P5 全清，进度 28.0/40.5**：① M15b（生成类型替换）评审 Approved（0C/0I/3Minor：运行时 delta 严格为零——token 穷尽扫描唯一命中为签名行纯类型标注；生成器裸 node 独立复跑幂等且与提交物字节级一致；手工校正三处一致；Minor-1 派发汇总口径 27 vs 实证 32 记账、Minor-2 生成器 anyOf 全 null 边界守卫建议记终审、Minor-3 瞬态 2-skip 建议复现时落盘）合入 9 提交 `c4d96e5..d7a054d`——180 导出类型、7 api 文件 27 手写类型换装零函数体变化、测试零改动。② M17（终局对照审计）评审 Approved（0C/0I/4Minor：审计表 220 块名字层全对上+断言体抽查 78 条行为等价成立、合并判定核实、补齐 4 例与补齐轮 2 行为缺口（超管禁改密 parity）与现网逐字一致、R-1/R-2 双确认）→ 定向小修轮（M1 网络兜底文案「网络连接错误，请检查您的网络设置」→现网逐字「网络异常，请稍后重试」红线项、M2/M3 断言增强）→ 定向复审 ADDRESSED（7/7 PASS）合入 6 提交 `3fb7e6b..c5f55e8`。③ 集成四件套 48 文件 490 用例全绿（M15b+M17 并行零冲突文件面）。④ **P5 前端重写 15.0/15.0 全清**。⑤ 记账口径：M15b 1.0、M17 按实际工作量 1.0（非计划 6.0——七轮交付已完成测试随页移植，M17 实质为终局审计+补缺）。 |
 | 2026-12-13 | **M19 闭环收账，进度 31.0/40.5（76.5%）**：① P0 裁定 (a) 修订简报采自举路径（DEC-042a 既有裁定：根迁移 `e082c18b2f01` 含 17 张既有表 `drop_constraint` 收敛操作，空库直跑必崩是该链固有语义；自举终验 PASS = `alembic_version` `b7c3e9f2a8d1` + 24 表列集逐表 ✓）+ README L103 空库 upgrade 表述更正。② 评审 Needs fixes（I-1 Important：username 冲突检查在 TRUNCATE 后执行恒过不可达）→ 修复轮 1（冲突检查移至 TRUNCATE 前快照、默认中止零写入、`--allow-username-clash` 显式放行、CLI 文案对齐互斥分流/自举、夹具五列 NOT NULL、密文形态口径落输出、报告两路径自证）→ 定向复审 ADDRESSED（8/8 PASS，评审独立复跑闭环：仓库外临时目录重建三场景全过 + pytest 1280/103 独立复现 + psql 断言 admin 行完好）。③ 合入 7 提交 `f1ef3df..d8f5b04` 零冲突（含评审前小修 `a73c8c6` + fix1）。④ 集成验证：ruff scripts 全绿 + pytest 1280/103（1 failed = test_m3_operation_log_timing 并发日志——M3 测试区已知负载敏感偶发，单跑 6/6 全过，实质通过与评审独立复跑互证，记终审留观）。⑤ M19 报告 §6 真库一键执行指引（前置 6 项 + 序列 4 步）交 M20 真机验收引用；关切 #3（LDAP 四列丢弃+哨兵口令恢复路径）、#5（username 冲突 §6.4 处置）转 M20 待办。⑥ M20 简报写就派发（sonnet，isolation worktree，BASE `bf42701`）：验收数据裁定=FA 种子+M19 合成搬迁数据近似验收、真实现网库正式搬迁留用户真实部署按 §6 执行。 |
 | 2026-12-13 | **M20 闭环收账，实现面收官——进度 34.0/40.5（84.0%），P7 全清 6.0/6.0**：① 交付 `deploy/` 五件（`backend.Dockerfile` uv 构建+非 root+`app:create_app` --factory 入口 / `nginx.conf` `/healthz` 精确透传+`/api/v1` 不 strip `^~`+SPA fallback+`openapi.json` 放行 / `docker-compose.yml` 4 服务容器+2 卷、端口 18080/55434 仅绑 127.0.0.1、`DEMO_ENABLE=false` 显式、Redis DB1+`ov_dash:` 前缀双隔离 / `.env.production.example` 全 change-me 占位+C4 双键分立注释 / `README` 启动+M19 §6 衔接+边界）。② 真机验收 6 步全过：4 容器 healthy（backend 启动完成种子/超管/OV 角色对账）、`/healthz` 透传 200 四键（degraded 合法态）、登录→/me 信封全链、contract-check 对栈零改动退出 0、OV `observer/queue`→HTTP 502 + `data.ov_status=401`（DEC-051 精确命中）、`down -v` 清栈；数据准备按 M19 §6：B 段自举 24 表对账 PASS + dry-run/搬迁/`--verify` 全 PASS。③ 评审 Needs fixes（I-1 OV 请求预算计数声称 3 实为 5——漏计 contract-check healthz smoke 每 `/healthz` 对 OV 2 请求，文档级更正；0C/1I/6Minor；8 关切全接受）→ 修复轮 1（计数六处+README 更正并列明细步2=2/步4=2/步5=1、M-1 `--maxmemory-policy noeviction` 显式化、M-2 `REDIS_HOST` 留拆分口、M-3 env 模板注记、M-4 nginx 精确 location 补 `proxy_http_version 1.1`、M-5 Dockerfile 构建上下文注记、M-6 openapi.json 生产关闭注记）→ 定向复审 ADDRESSED 7/7（config 干跑+渲染值+`nginx -t` 独立复跑，fix diff 无新破坏）。④ 合入 7 提交 `e9cb2c5..f5a7cb6` 零冲突 + 评审报告 `37b12c4`。⑤ 集成验证全绿：compose config exit 0、nginx 语法校验通过、pytest 全量 **1280 passed / 103 skipped 零失败**（M19 偶发未复现——终态基线干净）、backend/frontend/upstream/docs 零漂移。⑥ 真实部署待办留 README §5.1（TLS 终结+HTTPSRedirectMiddleware、M19 §6 真库搬迁、LDAP 用户恢复路径、username 错开/§6.4 处置）。⑦ **实现面 M1–M20（M8 跳过）全部完成**——进入全分支终审（opus，SDD final-review）与收尾。 |
+| 2026-12-13 | **全分支终审通过 + fix wave 闭环——批次完成**：① 终审（opus，SDD final-review，178 提交 1225 文件分层抽样）裁决 **Ready to merge — Yes**：0 Critical / 0 Important / 8 Minor 附处方；安全红线实态抽样零破绽（C4 双密钥分立零回落、C3 脱敏 21 键双路径、DEC-051 全链、明文纪律前后端）；硬约束实证（modules/ 对 upstream 唯一差异 = DEC-058 ② 一行豁免、upstream/docs 零改动、契约 M18 后冻结）；42 操作三方一致 + M20 真机对栈闭环。② 台账遗留分诊：(a) 合并前必修 = 空；(b) 24 条留观（§终审留观清单）；(c) 8 条范围外独立任务（iconify 首屏治理、字典/配置缓存 TTL R6、LDAP 迁移 D6 等另批立项）。③ 终审 fix wave：Issues 1-5 打包修复 6 提交（根 Dockerfile 废弃标注+根 README 架构改写指向 deploy/README.md、client.py legacy fallback 删除、exceptions.py PROD 收口、get_current_user 设置 request.state.ctx 补全操作日志 username——经核验上游同为预留缺失态最小实现+2 配套用例、smoke 恒真断言修正）→ pytest 双跑 **1282 passed/103 skipped**（基线 1280+2 配套）→ 定向复审 **ADDRESSED 5/5**（ctx 消费点逐字对齐+认证失败路径不经过设置行+独立复跑一致）。④ Issues 6-8 记档留观（密码两域口径、dead aiAssistant handler、空哈希 ERROR 降级——见终审留观清单）。⑤ 终审报告与 fix wave 复审落盘提交 `c0ca6b5`；fix wave 6 提交 `315a977..5cd8cdc` 零冲突合入。⑥ 收尾：feat/fa-migration 本地分支（不推送）、agent worktree 清理、docker 容器清理；docs/ 子模块 tag 留用户。 |
