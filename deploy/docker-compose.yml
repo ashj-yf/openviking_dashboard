@@ -8,12 +8,12 @@
 #   docker compose -f deploy/docker-compose.yml --env-file <你的env文件> up -d --build
 #   docker compose -f deploy/docker-compose.yml --env-file <你的env文件> down -v
 #
-# 端口纪律：宿主机 80 / 8000 常被占用、55433 已被本机 ovfa-dev-pg 占用、6379 已被
+# 端口纪律：宿主机 80 / 8000 常被占用、55433 已被本机 openviking_dashboard-dev-pg 占用、6379 已被
 # 本机 Redis 占用——默认映射选非冲突位 18080（HTTP）与 55434（PG，仅回环，供宿主机
-# 跑 M19 搬迁脚本）；可用 OVFA_HTTP_PORT / OVFA_PG_PORT 覆写。
+# 跑 M19 搬迁脚本）；可用 openviking_dashboard_HTTP_PORT / openviking_dashboard_PG_PORT 覆写。
 # ============================================================================ #
 
-name: ovfa
+name: openviking_dashboard
 
 services:
   # ==================== PostgreSQL（FA 主库） ====================
@@ -27,7 +27,7 @@ services:
       POSTGRES_DB: "${POSTGRES_DB:?错误-请设置 POSTGRES_DB}"
     ports:
       # 仅回环：供宿主机执行 M19 搬迁/验证脚本（backend/scripts/migrate_legacy_sqlite_to_pg.py）
-      - "127.0.0.1:${OVFA_PG_PORT:-55434}:5432"
+      - "127.0.0.1:${openviking_dashboard_PG_PORT:-55434}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -37,7 +37,7 @@ services:
       retries: 12
       start_period: 10s
     networks:
-      - ovfa
+      - openviking_dashboard
 
   # ==================== Redis（OV 与 FA 共用单实例，D4 裁决） ====================
   # FA 用 DB 1（REDIS_DB_NAME=1）+ ov_dash: 前缀，OV 侧逻辑用 DB 0——共用实例、逻辑隔离。
@@ -59,14 +59,14 @@ services:
       retries: 12
       start_period: 5s
     networks:
-      - ovfa
+      - openviking_dashboard
 
   # ==================== Backend（FA FastAPI） ====================
   backend:
     build:
       context: ..
       dockerfile: deploy/backend.Dockerfile
-    image: ovfa-backend:${OVFA_IMAGE_TAG:-latest}
+    image: openviking_dashboard-backend:${openviking_dashboard_IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
@@ -118,7 +118,7 @@ services:
       retries: 12
       start_period: 40s
     networks:
-      - ovfa
+      - openviking_dashboard
 
   # ==================== Nginx（前端静态 + 反代 + /healthz 透传） ====================
   nginx:
@@ -127,7 +127,7 @@ services:
     environment:
       TZ: Asia/Shanghai
     ports:
-      - "127.0.0.1:${OVFA_HTTP_PORT:-18080}:80"
+      - "127.0.0.1:${openviking_dashboard_HTTP_PORT:-18080}:80"
     volumes:
       # 前端静态（vite 构建产物，宿主机先 `pnpm run build`，见 README）；只读挂载
       - ../frontend/dist:/usr/share/nginx/html:ro
@@ -144,7 +144,7 @@ services:
       retries: 12
       start_period: 10s
     networks:
-      - ovfa
+      - openviking_dashboard
 
 # ==================== 持久化卷 ====================
 volumes:
@@ -153,5 +153,5 @@ volumes:
 
 # ==================== 网络 ====================
 networks:
-  ovfa:
+  openviking_dashboard:
     driver: bridge
