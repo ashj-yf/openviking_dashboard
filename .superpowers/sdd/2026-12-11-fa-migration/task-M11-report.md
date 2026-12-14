@@ -77,7 +77,7 @@
 1. `uv run ruff check app/` → `All checks passed!`；`uv run ruff check tests/ov_overview` → `All checks passed!`
    （另核了 `tests/test_m3_ov_error_envelope.py`、`tests/ov_rbac/test_m9_endpoint_matrix.py` 两个被改文件，均通过）
 2. `uv run pytest -q tests/ov_overview tests/ov_rbac` → `74 passed in 49.20s`
-3. PG 专项（`docker exec ovfa-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m11;" -c "CREATE DATABASE m11;"` 后）：
+3. PG 专项（`docker exec openviking_dashboard-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m11;" -c "CREATE DATABASE m11;"` 后）：
    `TEST_DB_TYPE=postgres TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=55433 TEST_DB_USER=postgres TEST_DB_PASSWORD=gate TEST_DB_NAME=m11 uv run pytest -q tests/ov_overview tests/ov_rbac tests/ov_user`
    → `173 passed in 172.24s`（首跑；终态复跑见下）
 4. 全量双跑：RUN1 `1154 passed, 103 skipped in 221.33s`；RUN2 `-W error` → `1154 passed, 103 skipped in 211.46s`。

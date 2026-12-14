@@ -136,7 +136,7 @@ $ uv run pytest -W error -q
 $ uv run pytest -W error -q
 1120 passed, 103 skipped in 192.57s (0:03:12)        （退出码 0，零 warning）
 
-$ docker exec ovfa-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m9;" -c "CREATE DATABASE m9;"
+$ docker exec openviking_dashboard-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m9;" -c "CREATE DATABASE m9;"
 NOTICE:  database "m9" does not exist, skipping
 DROP DATABASE
 CREATE DATABASE
@@ -153,7 +153,7 @@ $ TEST_DB_TYPE=postgres TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=55433 TEST_DB_USER=p
 （create_all → stamp head → 种子导入）。第二轮全绿：
 
 ```
-$ docker exec ovfa-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m9;" -c "CREATE DATABASE m9;"
+$ docker exec openviking_dashboard-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m9;" -c "CREATE DATABASE m9;"
 DROP DATABASE / CREATE DATABASE
 
 $ TEST_DB_TYPE=postgres TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=55433 TEST_DB_USER=postgres \
@@ -204,7 +204,7 @@ $ uv run pytest -q
 $ uv run pytest -W error -q
 1122 passed, 103 skipped in 192.75s (0:03:12)         （退出码 0，零 warning）
 
-$ docker exec ovfa-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m9;" -c "CREATE DATABASE m9;"
+$ docker exec openviking_dashboard-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m9;" -c "CREATE DATABASE m9;"
 DROP DATABASE
 CREATE DATABASE
 

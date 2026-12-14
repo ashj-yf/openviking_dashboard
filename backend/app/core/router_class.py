@@ -17,7 +17,7 @@ from app.utils.ip_local_util import get_client_ip
 _SENSITIVE_KEYS = SENSITIVE_KEYS
 _REDACTED = "******"
 # 操作日志记录在请求作用域中的暂存键：路由处组装并脱敏后挂上，冲刷中间件在请求事务结束后取走落库
-OPERATION_LOG_SCOPE_KEY = "ovfa_operation_log"
+OPERATION_LOG_SCOPE_KEY = "openviking_dashboard_operation_log"
 # 请求体是裸 JSON 字符串（令牌本身）的端点，按接口路径匹配：带与不带 /api/v1 前缀的请求是同一个路径
 _TOKEN_BODY_ROUTES: frozenset[str] = frozenset({"/system/auth/logout", "/system/auth/token/refresh"})
 # JWT 形态：header.payload.signature 三段，段内只有字母、数字、下划线与连字符

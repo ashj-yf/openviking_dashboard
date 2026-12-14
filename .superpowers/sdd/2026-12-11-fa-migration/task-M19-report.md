@@ -21,7 +21,7 @@
 
 ## §1 FA Alembic DDL 双库终验（M19.1）
 
-执行脚本：`backend/scripts/verify_fa_ddl_dual.py`（复跑入口，M20 直接重跑）。PG = 容器 `ovfa-dev-pg` 新库 `m19_fresh`（每轮 DROP/CREATE，未触碰 m16/m10 等既有库）；SQLite = 临时文件库（每轮重建）。
+执行脚本：`backend/scripts/verify_fa_ddl_dual.py`（复跑入口，M20 直接重跑）。PG = 容器 `openviking_dashboard-dev-pg` 新库 `m19_fresh`（每轮 DROP/CREATE，未触碰 m16/m10 等既有库）；SQLite = 临时文件库（每轮重建）。
 
 ### §1-A 真 upgrade 尝试（简报 M19.1 字面要求）——**两方言均硬失败，实证证据**
 

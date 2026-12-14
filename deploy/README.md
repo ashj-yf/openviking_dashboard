@@ -33,11 +33,11 @@ pnpm install --frozen-lockfile
 pnpm run build          # 产出 frontend/dist（nginx 只读挂载）
 
 # 1) 准备环境变量：复制模板到仓库外安全位置并填真实值（任何真实密钥不得进 git）
-cp deploy/.env.production.example ~/secrets/ovfa.env   # 逐项替换 change-me
+cp deploy/.env.production.example ~/secrets/openviking_dashboard.env   # 逐项替换 change-me
 
-# 2) 起栈（端口默认 18080（HTTP）/ 55434（PG 仅回环），可用 OVFA_HTTP_PORT/OVFA_PG_PORT 覆写；
+# 2) 起栈（端口默认 18080（HTTP）/ 55434（PG 仅回环），可用 openviking_dashboard_HTTP_PORT/openviking_dashboard_PG_PORT 覆写；
 #    宿主机 80/8000/55433/6379 常被占用，默认位已避让）
-docker compose -f deploy/docker-compose.yml --env-file ~/secrets/ovfa.env up -d --build
+docker compose -f deploy/docker-compose.yml --env-file ~/secrets/openviking_dashboard.env up -d --build
 
 # 3) 就绪验证：五服务 healthy 后（compose ps），透传探活
 curl http://localhost:18080/healthz     # 200 + {"status","db","openviking","version"} 四键
@@ -60,7 +60,7 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
 2. 搬迁：`M19_CRYPTO_SECRET=<现网旧 .env 的 SECRET_KEY 原值> uv run python scripts/migrate_legacy_sqlite_to_pg.py \
      --source <现网副本.db> --target postgresql+asyncpg://<user>:<pass>@127.0.0.1:55434/<POSTGRES_DB> \
      [--dry-run | --replace | --verify]`；
-   - PG 对宿主机发布在 `127.0.0.1:${OVFA_PG_PORT:-55434}`（仅回环），即宿主机可直接跑搬迁脚本；
+   - PG 对宿主机发布在 `127.0.0.1:${openviking_dashboard_PG_PORT:-55434}`（仅回环），即宿主机可直接跑搬迁脚本；
    - 也可在容器内等价执行：`docker compose -f deploy/docker-compose.yml exec backend \
      uv run python scripts/migrate_legacy_sqlite_to_pg.py --source /tmp/... --target postgresql+asyncpg://<user>:<pass>@postgres:5432/<POSTGRES_DB>`；
 3. `OV_CRYPTO_SECRET` 与搬迁验证口令**同为现网旧 `.env` 的 SECRET_KEY 原值**（零重加密兼容）；
@@ -137,20 +137,20 @@ key_records 24 / audit_logs 26 → [OK] 搬迁完成
 1. `docker compose -f deploy/docker-compose.yml up -d --build` → 四容器全部 Up 且
    healthy（postgres/redis/backend 依次 Healthy，nginx 经代理链路探活 Healthy）；
    backend 启动日志：`alembic upgrade head`（无操作）+ 种子写入 + `已按 .env 配置
-   创建超管账号 ovfa_root` + `OV 权限对账完成：角色 +2、菜单 +23、授权 +20`。
+   创建超管账号 openviking_dashboard_root` + `OV 权限对账完成：角色 +2、菜单 +23、授权 +20`。
 2. `curl http://localhost:18080/healthz` → `HTTP 200`，
    `{"status":"degraded","db":true,"openviking":false,"version":null}`——根路径精确
    透传（C1）；`degraded` 为占位 root key 下 OV 探针降级的合法态，`db=true`。
 3. 登录 → /me（经 Nginx）：`POST /api/v1/system/auth/login`（form-data）→
    `success=true code=0` 信封 `data.access_token`；`GET /api/v1/ov_user/me`（Bearer）
-   → `HTTP 200`、信封 `data.username=ovfa_root`、`is_env_admin=true`。
+   → `HTTP 200`、信封 `data.username=openviking_dashboard_root`、`is_env_admin=true`。
 4. contract-check 对栈（**脚本零改动**，base=`http://localhost:18080`）：
    paths/schemas/三段 smoke 全过，退出码 0。
 5. OV 域冒烟：带 token `GET /api/v1/ov_overview/observer/queue`（占位 root key）→
    `HTTP 502`，信封 `{"code":502,...,"data":{"ov_status":401},"status_code":502,
    "success":false}`——DEC-051（OV 401 → FA 502，防前端无限刷新循环）精确命中。
 6. `docker compose -f deploy/docker-compose.yml down -v` → 容器/卷/网络全部移除，
-   本机无 ovfa 残留（既有 `ovfa-dev-pg` 为其他任务容器，未触碰）。
+   本机无 openviking_dashboard 残留（既有 `openviking_dashboard-dev-pg` 为其他任务容器，未触碰）。
 
 已知边界：真实现网库的正式搬迁按 M19 报告 §6 在真实部署环境执行（本机验收为
 FA 种子 + 合成搬迁数据的近似验收，不代表真库搬迁已完成）；OV 为外部服务依赖；

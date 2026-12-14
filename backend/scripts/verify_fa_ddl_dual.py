@@ -1,6 +1,6 @@
 """FA Alembic DDL 双库终验脚本（M19.1）。
 
-对 PostgreSQL（容器 ovfa-dev-pg 新库，默认 ``m19_fresh``，每轮先 DROP/CREATE）与
+对 PostgreSQL（容器 openviking_dashboard-dev-pg 新库，默认 ``m19_fresh``，每轮先 DROP/CREATE）与
 SQLite（临时文件库，每轮重建）各做一次**全新空库**的 DDL 布局与对账，两段输出：
 
 - **A 段｜真 upgrade 尝试（简报 M19.1 字面要求）**：空库直接 ``alembic upgrade head``。

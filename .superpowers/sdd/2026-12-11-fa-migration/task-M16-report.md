@@ -182,7 +182,7 @@ optional-tenant 等批次，简报 §5 预告以实测为准）；-W error 跑�
 零 errors 零 failures；skipped 恒 103；passed 差值 +5 全部为新增 smoke
 （`tests/test_ov_support_smoke.py`，简报 §4 允许的例外），**逐包均 ±0**。
 
-### PG 专项（七包全量，容器 ovfa-dev-pg，m16 库每包 drop/recreate）
+### PG 专项（七包全量，容器 openviking_dashboard-dev-pg，m16 库每包 drop/recreate）
 
 执行方式说明：首跑以后台任务执行至 ov_rbac 时被系统因内存压力回收（会话空闲期后台 shell
 回收机制，非命令故障）——已完成 ov_audit / ov_overview 两包；剩余五包改前台逐包续跑，
@@ -219,7 +219,7 @@ M9 的 stamp-head 纪律与 M2g 的 NullPool 经共享件原样保留，PG 多�
    夹具，967debe 回退）；db_session 注解的 AsyncSession 误从 collections.abc 导入致一次
    全量收集失败（f102895 修正）。
 6. **PG m16 库终态**留在容器中（最后一包 ov_credential 的 drop_all 后空表状态），控制器可
-   自行清理：`docker exec ovfa-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m16;"`。
+   自行清理：`docker exec openviking_dashboard-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m16;"`。
 7. **`open_isolated_env` 的 sync 时序归一**：ov_browse 原版在建 app 之后 sync，共享件统一为
    bootstrap 后、建 app 前 sync（overview/audit 原版时序）——create_app 不读库、lifespan 已
    替换，无可观察语义差（BLUEPRINT §2.3 记录）。

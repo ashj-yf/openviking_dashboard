@@ -101,7 +101,7 @@ $ uv run pytest -W error -q
 每次重跑前先重置库：
 
 ```
-$ docker exec ovfa-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m7;" -c "CREATE DATABASE m7;"
+$ docker exec openviking_dashboard-dev-pg psql -U postgres -c "DROP DATABASE IF EXISTS m7;" -c "CREATE DATABASE m7;"
 DROP DATABASE
 CREATE DATABASE
 ```

@@ -14,13 +14,13 @@
 
 | 服务 | 镜像 | 端口 | 健康检查 | 说明 |
 | --- | --- | --- | --- | --- |
-| nginx | nginx:1.27.4-alpine | `127.0.0.1:18080→80`（`OVFA_HTTP_PORT` 覆写） | `wget /openapi.json`（经代理链路） | 前端静态只读挂载 `../frontend/dist` + `./nginx.conf` |
-| backend | ovfa-backend:latest（本仓库 `deploy/backend.Dockerfile` 构建，333MB） | 容器内 8001（FA 惯例，不发布宿主机） | `python urllib /openapi.json` | `uvicorn "app:create_app" --factory`，非 root（appuser 10001） |
-| postgres | postgres:16-alpine | `127.0.0.1:55434→5432`（`OVFA_PG_PORT` 覆写，仅回环） | `pg_isready`（`$$POSTGRES_USER/DB` 容器内环境引用） | pg_data 卷；**与 ovfa-dev-pg（postgres:16-alpine）同口径** |
+| nginx | nginx:1.27.4-alpine | `127.0.0.1:18080→80`（`openviking_dashboard_HTTP_PORT` 覆写） | `wget /openapi.json`（经代理链路） | 前端静态只读挂载 `../frontend/dist` + `./nginx.conf` |
+| backend | openviking_dashboard-backend:latest（本仓库 `deploy/backend.Dockerfile` 构建，333MB） | 容器内 8001（FA 惯例，不发布宿主机） | `python urllib /openapi.json` | `uvicorn "app:create_app" --factory`，非 root（appuser 10001） |
+| postgres | postgres:16-alpine | `127.0.0.1:55434→5432`（`openviking_dashboard_PG_PORT` 覆写，仅回环） | `pg_isready`（`$$POSTGRES_USER/DB` 容器内环境引用） | pg_data 卷；**与 openviking_dashboard-dev-pg（postgres:16-alpine）同口径** |
 | redis | redis:7-alpine | 不发布（仅内网） | `redis-cli -a $$REDIS_PASSWORD ping` | **OV 与 FA 共用单实例**（D4）：FA `REDIS_DB_NAME=1` + `ov_dash:` 前缀，OV 侧 DB 0 |
 
 - **OV 不进编排**（简报 §1）：backend 经 `OPENVIKING_BASE_URL` 指向现网地址（环境变量注入，不落 git/盘），`OPENVIKING_ROOT_KEY` 占位注入。
-- **端口纪律**：宿主机 80/8000 常占用、55433=ovfa-dev-pg、6379=本机 Redis——选 18080/55434 非冲突位，README 与 compose 注释均注明；全部端口仅绑 `127.0.0.1`。
+- **端口纪律**：宿主机 80/8000 常占用、55433=openviking_dashboard-dev-pg、6379=本机 Redis——选 18080/55434 非冲突位，README 与 compose 注释均注明；全部端口仅绑 `127.0.0.1`。
 - **健康检查不用 `/healthz`**：`/healthz` 每次调用会对 OV 外部服务发真实探针（配 root key 时一次 2 个请求，`backend/app/plugin/module_ov_overview/health.py::_probe_openviking`），10s 间隔心跳会把现网生产 OV 打成靶子；改用 `/openapi.json`（零外部依赖、进程在即 200）。`/healthz` 只作验收步 2 与人工探活。
 
 ### 1.2 ROOT_PATH 前缀形态实测证据（M18 评审遗留项定死）
@@ -40,7 +40,7 @@ $ curl http://localhost:18080/openapi.json → root openapi paths: 162
                                      # 无前缀形态同样可达（live 162 paths，快照 42 为其子集）
 
 $ POST http://localhost:18080/api/v1/system/auth/login → {"code":0,...,"success":true}
-$ GET  http://localhost:18080/api/v1/ov_user/me（Bearer） → HTTP 200, data.username=ovfa_root
+$ GET  http://localhost:18080/api/v1/ov_user/me（Bearer） → HTTP 200, data.username=openviking_dashboard_root
                                      # 带前缀业务路径经 nginx 全链可达（信封完整）
 ```
 
@@ -63,7 +63,7 @@ $ GET  http://localhost:18080/api/v1/ov_user/me（Bearer） → HTTP 200, data.u
 **前置自举（verify_fa_ddl_dual.py B 段，DEC-042a 官方空库路径，顺带产出验收库 DDL 对账证据）：**
 
 ```
-$ uv run python scripts/verify_fa_ddl_dual.py --pg-url 'postgresql+asyncpg://ovfa:<临时值>@127.0.0.1:55434/openviking_dashboard' --skip-upgrade-attempt
+$ uv run python scripts/verify_fa_ddl_dual.py --pg-url 'postgresql+asyncpg://openviking_dashboard:<临时值>@127.0.0.1:55434/openviking_dashboard' --skip-upgrade-attempt
 ========================================================================
 B 段｜自举路径终验（README 迁移约定 #1 + DEC-042a：create_all + stamp head）
 ========================================================================
@@ -105,7 +105,7 @@ B 段｜自举路径终验（README 迁移约定 #1 + DEC-042a：create_all + st
 
 ```
 $ M19_CRYPTO_SECRET=<临时值> uv run python scripts/migrate_legacy_sqlite_to_pg.py \
-    --source <临时目录>/m20_fixture_legacy.db --target 'postgresql+asyncpg://ovfa:<临时值>@127.0.0.1:55434/openviking_dashboard' --dry-run
+    --source <临时目录>/m20_fixture_legacy.db --target 'postgresql+asyncpg://openviking_dashboard:<临时值>@127.0.0.1:55434/openviking_dashboard' --dry-run
 [FAIL] 目标库还没有 FA schema（无 alembic_version）。请先按 README 迁移约定自举（启动一次应用或跑 scripts/verify_fa_ddl_dual.py 的 B 段），或加 --setup-schema 让本脚本代跑。
 ```
 
@@ -113,7 +113,7 @@ $ M19_CRYPTO_SECRET=<临时值> uv run python scripts/migrate_legacy_sqlite_to_p
 （B 段自举后重跑）
 == M19 搬迁（dry-run，不写库）==
 源库: C:\Users\Joker\AppData\Local\Temp\m20_accept\m20_fixture_legacy.db
-目标: postgresql+asyncpg://ovfa:***@127.0.0.1:55434/openviking_dashboard  alembic_version=b7c3e9f2a8d1 (head=b7c3e9f2a8d1)
+目标: postgresql+asyncpg://openviking_dashboard:***@127.0.0.1:55434/openviking_dashboard  alembic_version=b7c3e9f2a8d1 (head=b7c3e9f2a8d1)
 表映射与行数:
   tenants            22 → tenants            22
   dashboard_users    26 → sys_user           26
@@ -127,11 +127,11 @@ audit_logs.tenant_id 派生成功行: 23/26（其余 NULL：操作者无团队�
 （dry-run 未写任何数据）
 ```
 
-**M19 §6 步骤 2｜真实搬迁（目标五表空，无需 --replace；username=ovfa_root 与夹具 admin 无冲突，未触发 §6.4 中止路径）：**
+**M19 §6 步骤 2｜真实搬迁（目标五表空，无需 --replace；username=openviking_dashboard_root 与夹具 admin 无冲突，未触发 §6.4 中止路径）：**
 
 ```
 $ M19_CRYPTO_SECRET=<临时值> uv run python scripts/migrate_legacy_sqlite_to_pg.py \
-    --source <临时目录>/m20_fixture_legacy.db --target 'postgresql+asyncpg://ovfa:<临时值>@127.0.0.1:55434/openviking_dashboard'
+    --source <临时目录>/m20_fixture_legacy.db --target 'postgresql+asyncpg://openviking_dashboard:<临时值>@127.0.0.1:55434/openviking_dashboard'
   tenants            22 → tenants            22
   dashboard_users    26 → sys_user           26
                       → ov_user_profile    26（一拆二，FA 新表不保留现网 id）
@@ -153,7 +153,7 @@ audit_logs.tenant_id 派生成功行: 23/26（其余 NULL：操作者无团队�
 
 ```
 $ M19_CRYPTO_SECRET=<临时值> uv run python scripts/migrate_legacy_sqlite_to_pg.py \
-    --source <临时目录>/m20_fixture_legacy.db --target 'postgresql+asyncpg://ovfa:<临时值>@127.0.0.1:55434/openviking_dashboard' --verify
+    --source <临时目录>/m20_fixture_legacy.db --target 'postgresql+asyncpg://openviking_dashboard:<临时值>@127.0.0.1:55434/openviking_dashboard' --verify
 [1] 行数比对
   tenants           22 == tenants           22  ✓
   dashboard_users   26 == sys_user          26  ✓
@@ -181,30 +181,30 @@ $ M19_CRYPTO_SECRET=<临时值> uv run python scripts/migrate_legacy_sqlite_to_p
 ### 2.1 验收步 1｜`up -d --build` 全部 healthy
 
 ```
-$ ENVIRONMENT=dev POSTGRES_USER=ovfa POSTGRES_PASSWORD=<临时值> POSTGRES_DB=openviking_dashboard \
+$ ENVIRONMENT=dev POSTGRES_USER=openviking_dashboard POSTGRES_PASSWORD=<临时值> POSTGRES_DB=openviking_dashboard \
   REDIS_PASSWORD=<临时值> SECRET_KEY=<临时值> OV_CRYPTO_SECRET=<临时值> \
   OPENVIKING_BASE_URL=<现网OV地址> OPENVIKING_ROOT_KEY=<占位临时值> \
-  FIRST_ADMIN_USERNAME=ovfa_root FIRST_ADMIN_PASSWORD=<临时值> CAPTCHA_ENABLE=false \
+  FIRST_ADMIN_USERNAME=openviking_dashboard_root FIRST_ADMIN_PASSWORD=<临时值> CAPTCHA_ENABLE=false \
   docker compose -f deploy/docker-compose.yml up -d --build
- Container ovfa-redis-1 Starting
- Container ovfa-postgres-1 Waiting
- Container ovfa-postgres-1 Healthy
- Container ovfa-redis-1 Started
- Container ovfa-redis-1 Waiting
- Container ovfa-redis-1 Healthy
- Container ovfa-backend-1 Starting
- Container ovfa-backend-1 Started
- Container ovfa-backend-1 Waiting
- Container ovfa-backend-1 Healthy
- Container ovfa-nginx-1 Starting
- Container ovfa-nginx-1 Started
+ Container openviking_dashboard-redis-1 Starting
+ Container openviking_dashboard-postgres-1 Waiting
+ Container openviking_dashboard-postgres-1 Healthy
+ Container openviking_dashboard-redis-1 Started
+ Container openviking_dashboard-redis-1 Waiting
+ Container openviking_dashboard-redis-1 Healthy
+ Container openviking_dashboard-backend-1 Starting
+ Container openviking_dashboard-backend-1 Started
+ Container openviking_dashboard-backend-1 Waiting
+ Container openviking_dashboard-backend-1 Healthy
+ Container openviking_dashboard-nginx-1 Starting
+ Container openviking_dashboard-nginx-1 Started
 
 $ docker compose -f deploy/docker-compose.yml ps
 NAME              IMAGE                                   COMMAND                   SERVICE    CREATED          STATUS          PORTS
-ovfa-backend-1    docker.io/library/ovfa-backend:latest   "python -m uvicorn a…"   backend    25 seconds ago   Up 23 seconds   8001/tcp
-ovfa-nginx-1      docker.io/library/nginx:1.27.4-alpine   "nginx -g daemon off;"    nginx      25 seconds ago   Up 11 seconds   127.0.0.1:18080->80/tcp
-ovfa-postgres-1   docker.io/library/postgres:16-alpine    "postgres"                postgres   2 minutes ago    Up 2 minutes    127.0.0.1:55434->5432/tcp
-ovfa-redis-1      docker.io/library/redis:7-alpine        "redis-server --requ…"    redis      25 seconds ago   Up 24 seconds   6379/tcp
+openviking_dashboard-backend-1    docker.io/library/openviking_dashboard-backend:latest   "python -m uvicorn a…"   backend    25 seconds ago   Up 23 seconds   8001/tcp
+openviking_dashboard-nginx-1      docker.io/library/nginx:1.27.4-alpine   "nginx -g daemon off;"    nginx      25 seconds ago   Up 11 seconds   127.0.0.1:18080->80/tcp
+openviking_dashboard-postgres-1   docker.io/library/postgres:16-alpine    "postgres"                postgres   2 minutes ago    Up 2 minutes    127.0.0.1:55434->5432/tcp
+openviking_dashboard-redis-1      docker.io/library/redis:7-alpine        "redis-server --requ…"    redis      25 seconds ago   Up 24 seconds   6379/tcp
 
 （nginx 容器随后 healthcheck 转 healthy：nginx=healthy）
 ```
@@ -215,7 +215,7 @@ backend 启动日志要点（搬迁后库启动 = M19 §6 步骤 4：种子导�
 ✅ 数据库迁移已应用（alembic upgrade head）        # 非空库 → upgrade 无操作，正确
 ❎️ 未检测到模型变更，不生成迁移文件
 ✅️ 已向 sys_menu/sys_dept/sys_param/sys_role/sys_dict_type/sys_dict_data/sys_user_roles 写入初始化数据
-已按 .env 配置创建超管账号 ovfa_root
+已按 .env 配置创建超管账号 openviking_dashboard_root
 OV 权限对账完成：角色 +2（ov_team_admin、ov_user），复活 0，菜单 +23，修复 0，授权 +20
 Application startup complete. / Uvicorn running on http://0.0.0.0:8001
 ```
@@ -237,13 +237,13 @@ HTTP_STATUS=200
 ```
 $ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
     -H 'Content-Type: application/x-www-form-urlencoded' \
-    --data-urlencode 'username=ovfa_root' --data-urlencode 'password=<临时值>'
+    --data-urlencode 'username=openviking_dashboard_root' --data-urlencode 'password=<临时值>'
 envelope: success=true code=0 msg=登录成功
 data.access_token: <Bearer JWT，长度 245>
 
 $ curl -s -w "\nME_HTTP_STATUS=%{http_code}\n" -H "Authorization: Bearer <token>" \
     http://localhost:18080/api/v1/ov_user/me
-{"code":0,"msg":"查询成功","data":{"id":27,"username":"ovfa_root","role":"admin","is_active":true,"tenant_id":null,"account_id":null,"ov_user_id":null,"ov_role":null,"has_ov_key":false,"key_synced_at":null,"must_change_password":false,"is_env_admin":true},"status_code":200,"success":true}
+{"code":0,"msg":"查询成功","data":{"id":27,"username":"openviking_dashboard_root","role":"admin","is_active":true,"tenant_id":null,"account_id":null,"ov_user_id":null,"ov_role":null,"has_ov_key":false,"key_synced_at":null,"must_change_password":false,"is_env_admin":true},"status_code":200,"success":true}
 ME_HTTP_STATUS=200
 ```
 
@@ -252,7 +252,7 @@ ME_HTTP_STATUS=200
 ### 2.4 验收步 4｜contract-check 对栈（脚本零改动）
 
 ```
-$ FIRST_ADMIN_USERNAME=ovfa_root FIRST_ADMIN_PASSWORD=<临时值> \
+$ FIRST_ADMIN_USERNAME=openviking_dashboard_root FIRST_ADMIN_PASSWORD=<临时值> \
   node frontend/scripts/contract-check.mjs http://localhost:18080
 ✓ paths/methods：快照全部存在于真实后端
 ✓ schemas：字段与 required 约束均为真实后端的子集
@@ -281,20 +281,20 @@ OV_SMOKE_HTTP=502
 
 ```
 $ docker compose -f deploy/docker-compose.yml down -v
- Container ovfa-redis-1 Removed
- Container ovfa-postgres-1 Stopped
- Container ovfa-postgres-1 Removing
- Container ovfa-postgres-1 Removed
- Volume ovfa_redis_data Removing
- Volume ovfa_pg_data Removing
- Network ovfa_ovfa Removing
- Volume ovfa_redis_data Removed
- Network ovfa_ovfa Removed
- Volume ovfa_pg_data Removed
+ Container openviking_dashboard-redis-1 Removed
+ Container openviking_dashboard-postgres-1 Stopped
+ Container openviking_dashboard-postgres-1 Removing
+ Container openviking_dashboard-postgres-1 Removed
+ Volume openviking_dashboard_redis_data Removing
+ Volume openviking_dashboard_pg_data Removing
+ Network openviking_dashboard_openviking_dashboard Removing
+ Volume openviking_dashboard_redis_data Removed
+ Network openviking_dashboard_openviking_dashboard Removed
+ Volume openviking_dashboard_pg_data Removed
 
-$ docker ps --format "{{.Names}}" | grep ovfa
-ovfa-dev-pg            # 既有 dev 容器（其他任务资产，未触碰）；无 ovfa 残留容器
-$ docker volume ls | grep ovfa → NO-OVFA-VOLUMES-LEFT
+$ docker ps --format "{{.Names}}" | grep openviking_dashboard
+openviking_dashboard-dev-pg            # 既有 dev 容器（其他任务资产，未触碰）；无 openviking_dashboard 残留容器
+$ docker volume ls | grep openviking_dashboard → NO-openviking_dashboard-VOLUMES-LEFT
 ```
 
 **判定 ✓**：容器/卷/网络全部移除不留驻；验收临时文件目录（夹具库所在临时目录）已删除，不留盘。
@@ -353,7 +353,7 @@ location /               { try_files $uri $uri/ /index.html; }# SPA history fall
 1. **真实现网库正式搬迁**：按 M19 报告 §6 执行（前置 6 项 + 执行序列 4 步；真库副本只读、目标库自举、`M19_CRYPTO_SECRET`=`OV_CRYPTO_SECRET`=现网旧 `.env` SECRET_KEY 原值、搬迁后重启应用完成种子/超管/对账）。本机验收用的合成数据随 `down -v` 清除，不构成真库搬迁。
 2. **prod 前置**：`ENVIRONMENT=prod` 必须配边缘 TLS 终结（HTTPSRedirectMiddleware 强制 https，纯 HTTP 全量 301）——nginx.conf 需加 443 server 块并传 `X-Forwarded-Proto`（可参考 `upstream/fastapiadmin-v3.4.1/docker/nginx/nginx.conf`）；本机验收用 `ENVIRONMENT=dev`（无 TLS 形态），prod 中间件（HTTPSRedirect/TrustedHost）未在验收栈激活，属已知保真度边界。
 3. **M19 关切 #3（LDAP 恢复路径）落地记录**：搬迁中 LDAP 绑定用户（夹具 3 行哨兵）本地口令为哨兵不可登录、`auth_source/ldap_username/ldap_dn/bound_at` 四列丢弃（D6 裁决）——恢复登录路径 = FA 侧重新走绑定/改密流程；**FA 的 LDAP 能力不在 M19/M20 范围**，真实部署若需 LDAP 登录须另行立项。验收输出已留痕（dry-run/搬迁均打印「哨兵口令用户: 3 行」）。
-4. **M19 关切 #5（username 冲突 §6.4）落地记录**：脚本默认命中即中止零写入（TRUNCATE 前快照检查）。本验收选 `FIRST_ADMIN_USERNAME=ovfa_root` 与夹具现网 `admin` 错开，未触发中止路径；真实部署两选一——`.env` 权威超管名与现网 `admin` 错开（推荐，让超管行由现网行承载），或确认接受覆盖时显式加 `--allow-username-clash`（警告后同名行随 TRUNCATE 清除并以现网行覆盖）。`.env.production.example` 与 README 均已标注。
+4. **M19 关切 #5（username 冲突 §6.4）落地记录**：脚本默认命中即中止零写入（TRUNCATE 前快照检查）。本验收选 `FIRST_ADMIN_USERNAME=openviking_dashboard_root` 与夹具现网 `admin` 错开，未触发中止路径；真实部署两选一——`.env` 权威超管名与现网 `admin` 错开（推荐，让超管行由现网行承载），或确认接受覆盖时显式加 `--allow-username-clash`（警告后同名行随 TRUNCATE 清除并以现网行覆盖）。`.env.production.example` 与 README 均已标注。
 5. **OV 真实凭据**：`OPENVIKING_BASE_URL`/`OPENVIKING_ROOT_KEY` 真实值由部署者填入仓库外 env 文件；本机验收的占位 key 会恒得 502 信封（行为正确，见步 5）。
 6. **前端构建产物**：部署机需执行 `pnpm install --frozen-lockfile && pnpm run build` 产出 `frontend/dist`（挂载形态交付，简报 §2 第 5 项；无前端镜像）。
 
