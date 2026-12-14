@@ -1,14 +1,16 @@
-# deploy/ —— OpenViking Dashboard（FA 迁移后）部署资产（M20）
+# deploy/ —— OpenViking Dashboard（FA 迁移后）部署资产（OV 服务引入）
 
-5 项部署资产 + 真机验收记录。拓扑：**Nginx / Backend / PostgreSQL / Redis** 四服务容器
-+ **PG data volume / 前端静态只读挂载** 两卷（简报 §2 第 5 项为「卷」，非容器）。
-OV（OpenViking 服务端）是**外部服务，不进本编排**——经 `OPENVIKING_BASE_URL` 指向。
+5 项部署资产 + 真机验收记录。拓扑：**Nginx / Backend / PostgreSQL / Redis / OpenViking**
+五服务容器 + 宿主机目录 bind mount 持久化（`deploy/data/`，无命名卷）。
+OpenViking 服务端运行在本编排内（`ghcr.io/volcengine/openviking`），backend 经
+`OPENVIKING_BASE_URL`（默认 `http://openviking:1933`）内网直连；需指向外部现网 OV
+时经 env 覆写 BASE_URL 即可。
 
 ## 资产清单
 
 | 文件 | 说明 |
 | --- | --- |
-| `docker-compose.yml` | 4 服务 + 2 卷 + 内网；全部敏感值经 `--env-file`/进程环境注入（`${VAR:?}` 硬校验） |
+| `docker-compose.yml` | 5 服务 + 内网；全 bind mount 无命名卷；全部敏感值经 `--env-file`/进程环境注入（`${VAR:?}` 硬校验） |
 | `backend.Dockerfile` | 后端镜像：uv 装依赖（Tsinghua 源）+ `uvicorn "app:create_app" --factory`（容器内 8001，FA 惯例） |
 | `nginx.conf` | `location = /healthz` 根路径精确透传（C1）+ `location ^~ /api/v1` 不 strip 前缀反代 + SPA fallback + 静态缓存 |
 | `.env.production.example` | 环境变量模板（敏感值全部 change-me 占位） |
@@ -32,11 +34,24 @@ cd frontend
 pnpm install --frozen-lockfile
 pnpm run build          # 产出 frontend/dist（nginx 只读挂载）
 
+# 0.5) OV 服务端配置：在宿主机准备 deploy/data/openviking/ov.conf（bind mount 进
+#      容器 /app/.openviking/ov.conf，容器以官方默认读取该路径）。最小骨架如下
+#      （其余段用官方默认，完整模板见 OV 仓库 examples/ov.conf.example）；
+#      **server.root_api_key 必须与 env 的 OPENVIKING_ROOT_KEY 同值**：
+#   {
+#     "server": {"port": 1933, "root_api_key": "<与 OPENVIKING_ROOT_KEY 同值>"},
+#     "embedding": {"dense": {"provider": "volcengine", "model": "<模型名>",
+#                   "api_key": "<ark api key>", "api_base": "https://ark.cn-beijing.volces.com/api/v3",
+#                   "dimension": 1024}},
+#     "vlm": {"provider": "volcengine", "model": "<模型名>", "api_key": "<ark api key>",
+#             "api_base": "https://ark.cn-beijing.volces.com/api/v3"}
+#   }
+
 # 1) 准备环境变量：复制模板到仓库外安全位置并填真实值（任何真实密钥不得进 git）
 cp deploy/.env.production.example ~/secrets/openviking_dashboard.env   # 逐项替换 change-me
 
-# 2) 起栈（端口默认 18080（HTTP）/ 55434（PG 仅回环），可用 openviking_dashboard_HTTP_PORT/openviking_dashboard_PG_PORT 覆写；
-#    宿主机 80/8000/55433/6379 常被占用，默认位已避让）
+# 2) 起栈（唯一对外端口默认 18080（HTTP，仅回环），可用 openviking_dashboard_HTTP_PORT 覆写；
+#    宿主机 80/8000 常被占用，默认位已避让）
 docker compose -f deploy/docker-compose.yml --env-file ~/secrets/openviking_dashboard.env up -d --build
 
 # 3) 就绪验证：五服务 healthy 后（compose ps），透传探活
@@ -57,12 +72,13 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
 1. 空库 schema 自举：启动一次应用（compose 起 backend 即自动走 create_all + stamp head，
    DEC-042a 官方空库路径），或搬迁命令加 `--setup-schema`；**不要对空库直接
    `alembic upgrade head`**（M19 §1-A 实证硬失败）；
-2. 搬迁：`M19_CRYPTO_SECRET=<现网旧 .env 的 SECRET_KEY 原值> uv run python scripts/migrate_legacy_sqlite_to_pg.py \
-     --source <现网副本.db> --target postgresql+asyncpg://<user>:<pass>@127.0.0.1:55434/<POSTGRES_DB> \
+2. 搬迁（PG 已不对宿主机发布端口，统一容器内 exec 形态）：
+   `docker compose -f deploy/docker-compose.yml cp <现网副本.db> backend:/tmp/legacy.db`
+   然后
+   `docker compose -f deploy/docker-compose.yml exec -e M19_CRYPTO_SECRET=<现网旧 .env 的 SECRET_KEY 原值> \
+     backend uv run python scripts/migrate_legacy_sqlite_to_pg.py \
+     --source /tmp/legacy.db --target postgresql+asyncpg://<user>:<pass>@postgres:5432/<POSTGRES_DB> \
      [--dry-run | --replace | --verify]`；
-   - PG 对宿主机发布在 `127.0.0.1:${openviking_dashboard_PG_PORT:-55434}`（仅回环），即宿主机可直接跑搬迁脚本；
-   - 也可在容器内等价执行：`docker compose -f deploy/docker-compose.yml exec backend \
-     uv run python scripts/migrate_legacy_sqlite_to_pg.py --source /tmp/... --target postgresql+asyncpg://<user>:<pass>@postgres:5432/<POSTGRES_DB>`；
 3. `OV_CRYPTO_SECRET` 与搬迁验证口令**同为现网旧 `.env` 的 SECRET_KEY 原值**（零重加密兼容）；
 4. **username 冲突**（M19 §6.4）：现网 `admin` 与 `FIRST_ADMIN_USERNAME` 同名时搬迁默认中止——
    部署时超管名必须与现网错开（推荐），或确认覆盖后加 `--allow-username-clash`；
@@ -74,13 +90,15 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
 - M20 真机验收用 **FA 种子 + M19 合成搬迁数据**（seed=20261213）近似验收；
   **真实现网库的正式搬迁由用户在真实部署环境按 M19 报告 §6 执行**——本机验收
   不代表真库搬迁已完成；
-- OV 是外部服务：本编排只配置 `OPENVIKING_BASE_URL` / `OPENVIKING_ROOT_KEY`，
-  不部署 OV 本体；OV 侧 401 → FA 返回 502 信封（DEC-051，防前端无限刷新循环）；
+- OV 运行在本编排内（openviking 服务）：服务端配置经 `deploy/data/openviking/ov.conf`
+  （bind mount）提供；`OPENVIKING_BASE_URL` 默认 `http://openviking:1933`，指向外部
+  现网 OV 时 env 覆写；OV 侧 401 → FA 返回 502 信封（DEC-051，防前端无限刷新循环）不变；
 - Redis 为 **OV 与 FA 共用单实例**（D4 裁决）：FA 逻辑用 DB 1（`REDIS_DB_NAME=1`）
   + `ov_dash:` 键前缀，OV 侧用 DB 0——同一 `redis` service 互通，逻辑隔离；
+  OV 自身不依赖 Redis（Redis 仅为其可选 ragfs-cache provider，默认未启用）；
 - 容器健康检查用 `/openapi.json` 而**不是** `/healthz`：`/healthz` 每次调用会对 OV
-  外部服务发真实探针（配了 root key 时一次两个请求），按 10s 间隔会把现网 OV 打成
-  心跳靶子；`/healthz` 只作显式探活（人工/外部监控），不作高频健康检查。
+  发真实探针（配了 root key 时一次两个请求）；OV 已在本编排内、探针不构成外部压力，
+  但低频原则保留该形态；`/healthz` 只作显式探活（人工/外部监控），不作高频健康检查。
 
 ## 生产形态（ENVIRONMENT=prod）注意事项
 
@@ -94,6 +112,16 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
 - `/openapi.json` 免鉴权放行（contract-check 对栈拉取点）使后端 162 paths 全量文档性
   暴露：生产可按需在 nginx 删除/注释 `location = /openapi.json` 关闭，contract-check
   需要时临时打开（评审 M-6 运维注记）。
+
+## bind mount 与宿主机目录属主
+
+- 全部持久化走宿主机目录 bind mount（`deploy/data/{postgres,redis,openviking}`），
+  compose 不定义任何命名卷；`docker compose down` 不删数据，重置需手动删除目录；
+- macOS / Docker Desktop 开箱即用；Linux 生产部署若容器内写挂载点报 EACCES，
+  将宿主机目录属主对齐容器内运行用户（redis:7-alpine 为 uid 999：
+  `sudo chown -R 999:999 deploy/data/redis`；postgres 镜像 entrypoint 会自举
+  chown 一般无需干预；OV 以镜像默认用户运行，首次部署核对容器日志）；
+- `deploy/data/` 已被仓库根 .gitignore（`data/` 规则）覆盖，运行时数据不会进 git。
 
 ## 真机验收记录（M20.2，2026-12-13）
 
@@ -153,5 +181,5 @@ key_records 24 / audit_logs 26 → [OK] 搬迁完成
    本机无 openviking_dashboard 残留（既有 `openviking_dashboard-dev-pg` 为其他任务容器，未触碰）。
 
 已知边界：真实现网库的正式搬迁按 M19 报告 §6 在真实部署环境执行（本机验收为
-FA 种子 + 合成搬迁数据的近似验收，不代表真库搬迁已完成）；OV 为外部服务依赖；
-Redis 为 OV 与 FA 共用单实例拓扑（FA DB 1 / OV DB 0）。
+FA 种子 + 合成搬迁数据的近似验收，不代表真库搬迁已完成）；OV 运行在本编排内
+（如需外部 OV 经 env 覆写 BASE_URL）；Redis 为 OV 与 FA 共用单实例拓扑（FA DB 1 / OV DB 0）。
