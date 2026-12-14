@@ -4,7 +4,9 @@
 五服务容器 + 宿主机目录 bind mount 持久化（`deploy/data/`，无命名卷）。
 OpenViking 服务端运行在本编排内（`ghcr.io/volcengine/openviking`），backend 经
 `OPENVIKING_BASE_URL`（默认 `http://openviking:1933`）内网直连；需指向外部现网 OV
-时经 env 覆写 BASE_URL 即可。
+时经 env 覆写 BASE_URL（注意：覆写后本编排 `openviking` 服务仍会无条件启动、仍需
+`deploy/data/openviking/ov.conf` 就位并通过健康检查——backend `depends_on` 硬依赖
+其 healthy；root key 同值约束相应变为与外部 OV 一致）。
 
 ## 资产清单
 
@@ -92,7 +94,10 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
   不代表真库搬迁已完成；
 - OV 运行在本编排内（openviking 服务）：服务端配置经 `deploy/data/openviking/ov.conf`
   （bind mount）提供；`OPENVIKING_BASE_URL` 默认 `http://openviking:1933`，指向外部
-  现网 OV 时 env 覆写；OV 侧 401 → FA 返回 502 信封（DEC-051，防前端无限刷新循环）不变；
+  现网 OV 时 env 覆写——但本编排 `openviking` 服务仍会无条件启动且 backend
+  `depends_on` 要求其 healthy（纯外部 OV 形态需另行引入 compose profiles，当前不支持）；
+  root key 同值约束相应变为与外部 OV 一致；OV 侧 401 → FA 返回 502 信封
+  （DEC-051，防前端无限刷新循环）不变；
 - Redis 为 **OV 与 FA 共用单实例**（D4 裁决）：FA 逻辑用 DB 1（`REDIS_DB_NAME=1`）
   + `ov_dash:` 键前缀，OV 侧用 DB 0——同一 `redis` service 互通，逻辑隔离；
   OV 自身不依赖 Redis（Redis 仅为其可选 ragfs-cache provider，默认未启用）；
