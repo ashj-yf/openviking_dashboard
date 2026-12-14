@@ -183,3 +183,33 @@ key_records 24 / audit_logs 26 → [OK] 搬迁完成
 已知边界：真实现网库的正式搬迁按 M19 报告 §6 在真实部署环境执行（本机验收为
 FA 种子 + 合成搬迁数据的近似验收，不代表真库搬迁已完成）；OV 运行在本编排内
 （如需外部 OV 经 env 覆写 BASE_URL）；Redis 为 OV 与 FA 共用单实例拓扑（FA DB 1 / OV DB 0）。
+
+## 真机验收记录（OV 引入，2026-12-14）
+
+验收环境：本机 compose 全栈（`ENVIRONMENT=dev` + 临时值环境变量注入，验收后
+`down` + 手动删除 `deploy/data/`，清栈不留驻）；OV 服务端首次运行在本编排内
+（`ghcr.io/volcengine/openviking:v0.5.5`，验收 conf 的 `root_api_key` 与 env
+`OPENVIKING_ROOT_KEY` 同值注入，embedding/vlm 用占位 key）。
+
+验收 7 步（每步输出摘要）：
+
+1. 前置：`frontend/dist` 现场构建产出；`docker pull ghcr.io/volcengine/openviking:v0.5.5` 成功。
+2. 起栈 `up -d --build`：postgres / redis / openviking 依次 Healthy（OV 直达 Healthy，
+   无 pending 503——conf 已就位）→ backend Healthy → nginx Started，五容器全 Up。
+3. 拓扑断言（compose ps）：五容器 running + healthy；Ports 列**仅 nginx 行**有
+   `127.0.0.1:18080->80/tcp`，postgres/redis/openviking/backend 仅内部 EXPOSE
+   （8001/1933/5432/6379 tcp，无宿主机发布）——端口纪律精确命中。
+4. `curl /healthz` → `HTTP 200`，`{"status":"ok","db":true,"openviking":true,"version":"v0.5.5"}`
+   ——OV 探针在本编排内真实可达，`ok`（对比 M20.2 外部 OV 占位 key 的 `degraded`）。
+5. 登录（form-data）→ Bearer `GET /api/v1/ov_overview/observer/queue` → **HTTP 200**
+   信封 `code=0`，OV 队列状态真实返回（**对比 M20.2 外部 OV 形态同接口 502**——
+   OV 进编排后 OV 域接口由"占位降级"变为真实打通，本断言为本次变更核心新验证点）。
+6. bind mount 落盘：`deploy/data/postgres`（PG 数据文件齐全）/ `deploy/data/redis`
+   （exec SET+SAVE 后 dump.rdb 落宿主机）/ `deploy/data/openviking`（ov.conf + data/）
+   三目录实证；`git status --porcelain deploy/data` 为空（根 .gitignore `data/` 规则生效）。
+7. 清栈 `down` + `rm -rf deploy/data`：容器/网络全部移除、无容器残留、数据目录清理完毕。
+
+已知边界：本机为 macOS / Docker Desktop（bind mount 开箱即用）；Linux 生产部署的
+挂载属主问题按 §bind mount 与宿主机目录属主 指引处理（本机未触发 EACCES）；
+OV conf 的 embedding/vlm 为占位 key（/health 与队列探针不依赖其联通，生产部署按
+§启动步骤 0.5 填真实值）。
