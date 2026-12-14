@@ -1,114 +1,194 @@
 # OpenViking Dashboard
 
-OpenViking 多租户管理后台与用户看板。对接 OpenViking Admin API（v0.4.x，auth_mode=api_key），
-实现租户（account）管理、租户内用户与 api_key 管理、用户数据看板（memories / skills /
-resources / sessions）以及全局总览（console summary + observer）。
+OpenViking 多租户管理后台与用户数据看板。后端基于 FastAPIAdmin（FA）基座，前端为 FA web
+形态的 Vue3 单页应用，对接 OpenViking Admin API / Data API（api_key 认证），实现租户
+（account）管理、租户内用户与 API Key 管理、用户数据看板与全局总览审计。
 
-## 架构
+## 项目定位
+
+- **租户管理**：OpenViking 账户的创建、详情、配置/设置读取、删除
+- **用户与密钥**：账户内用户注册、角色变更、密钥（重）签发（seed 可确定性重建）；账户
+  admin key 由后端加密落库，普通用户 key 仅签发时展示一次
+- **用户数据看板**：skills、sessions（含 context / tool-results）、资源文件树（`viking://`，
+  资源根 `viking://resources`）、内容读取与下载、语义检索（find / grep / glob）
+- **全局总览**：console dashboard summary、token 用量、context commits、observer 组件状态
+- **审计**：OV 控制台审计接入 + 后端自身操作审计落库
+- **基座能力**（FastAPIAdmin）：后台用户/角色/菜单、系统监控、JWT 会话、验证码、首个超管
+  经 `FIRST_ADMIN_USERNAME` / `FIRST_ADMIN_PASSWORD` 注入（项目不提供任何默认口令）
+
+## 架构总览
 
 ```
-┌────────────────────┐     /api/v1      ┌───────────────────────────┐  Admin/Data API (api_key)  ┌──────────────┐
-│  Vue3 SPA (FA web) │  ──────────────▶ │  FastAPI 后端（FA 基座）    │ ─────────────────────────▶ │  OpenViking  │
-│  Element Plus      │ ◀──────────────  │  + OV 插件六域 42 操作      │                            │  Server      │
-└────────────────────┘                  │  PostgreSQL + Redis       │ ◀───────────────────────── │              │
-                                        └───────────────────────────┘                            └──────────────┘
+浏览器
+  │ HTTP —— 唯一对外端口：compose 部署默认 127.0.0.1:18080；本地开发为 Vite :5173 代理
+  ▼
+Nginx —— Vue3 SPA 静态托管（frontend/dist 只读挂载）
+  ├── /api/v1 反代 backend:8001（proxy_pass 不带 URI：前缀透传，backend 按 root_path 剥离）
+  ├── /healthz 根路径精确透传（探活返回 status / db / openviking / version 四键）
+  └── /openapi.json 放行（contract-check join 门禁的拉取点）
+  ▼
+FastAPI 后端（FastAPIAdmin 基座 + OV 插件）
+  ├── PostgreSQL —— 业务库（alembic 迁移；开发/单测兼容 SQLite 双库）
+  ├── Redis —— 会话/缓存（FA 用 DB 1 + ov_dash: 键前缀，OV 用 DB 0，共用单实例）
+  └──▶ OpenViking Server —— Admin API（root key）+ Data API（账户 key）
+       （默认运行在编排内 openviking 服务 :1933，可经 env 覆写 BASE_URL 指向外部现网）
 ```
 
-> 以下为 FA 迁移后的现行架构（历史版本的 React SPA / SQLite 形态已废弃）。
+- **前端**：Vue 3 + TypeScript + Vite + Element Plus + pnpm + hash Router（`frontend/`，
+  基于 FA web 定制）
+- **后端**：FastAPIAdmin v3.4.1 基座（system / monitor 模块、JWT 会话、统一响应信封）
+  + OpenViking 插件：六业务域 `module_ov_{tenant,user,credential,browse,overview,audit}`
+  （controller / service / model / schema 分层）+ `module_ov_openviking`（OV HTTP 客户端
+  基座：admin / data / system 三面 + 认证约定、OV 错误映射、测试注入缝）
+- **存储**：PostgreSQL（生产，alembic 迁移）+ Redis（会话/缓存）；开发/单测默认 SQLite
+  双库兼容，双方言迁移门禁见 `backend/README.md`
+- **部署**：`deploy/` 五服务容器编排（Nginx / Backend / PostgreSQL / Redis / OpenViking），
+  全量 bind mount、无命名卷——详见 `deploy/README.md`
 
-- **前端**：Vue 3 + TypeScript + Vite + Element Plus + pnpm + hash Router（`frontend/`，基于 FA web 定制）
-- **后端**：FastAPI Admin v3.4.1 基座（system/monitor 模块 + JWT 会话）+ OpenViking 插件
-  六域（`app/plugin/module_ov_*`：ov_user / ov_tenant / ov_credential / ov_browse /
-  ov_overview / ov_audit），共 42 个 OV 操作
-- **存储**：PostgreSQL（alembic 迁移）+ Redis（会话/缓存）；开发/单测默认 SQLite 双库兼容
-- **部署**：`deploy/` 四服务容器编排（Nginx / Backend / PostgreSQL / Redis，前端静态只读挂载），
-  入口 `deploy/README.md`（原仓库根 `Dockerfile` 已删除，仅存于 git 历史）
-- **身份模型**（与 OpenViking 一致）：
-  - `ROOT`：root api_key 仅保存在后端 `.env`，用于 `/api/v1/admin/*`（账户/用户/密钥管理）
-  - `ACCOUNT ADMIN`：创建租户时 OpenViking 返回的账户管理员 key，由后端**加密落库**，
-    用于代理该账户的数据面 API（root key 访问数据面会 403）
-  - `USER`：普通用户 key，签发后仅在界面展示一次，不入库
-- **双链路**：管理操作走 Admin API（root key）；用户数据看板走数据面 API（账户 admin key
-  + `X-OpenViking-Account` / `X-OpenViking-User` 头）
-
-## 目录结构
-
-> 历史参考：以下为 FA 迁移前的旧布局，现行布局为 `backend/app/{core,modules,plugin,common,utils}`
-> 与 `frontend/src/{api,components,layouts,router,stores,views,utils}`（FA web 结构）。
+## 目录速览
 
 ```
 backend/
+  main.py                 # CLI 入口：run 启动 / revision 生成迁移 / upgrade 应用迁移
+  env/                    # 环境配置（.env.example → .env.dev）
   app/
-    core/          # 配置、数据库、JWT、加密、依赖注入
-    models/        # SQLAlchemy 模型：后台用户、租户、OV 用户映射、密钥记录、审计
-    schemas/       # Pydantic 请求/响应模型
-    services/
-      openviking/  # OpenViking HTTP 客户端（admin.py / data.py / system.py）
-      *.py         # 业务服务层（auth / tenant / key / overview / audit）
-    api/v1/        # 路由：auth / tenants / users / keys / browse / overview / audit
+    core/                 # 数据库、安全、中间件等核心设施
+    config/               # 配置加载与启动校验（validation.py）
+    modules/              # FA 基座模块：system（用户/角色/菜单）· monitor · common
+    plugin/               # OV 二开插件
+      module_ov_{tenant,user,credential,browse,overview,audit}
+                          #   六业务域（controller / service / model / schema 分层）
+      module_ov_openviking/
+                          #   OV HTTP 客户端基座（admin / data / system / client）
+    api/v1/routers.py     # 路由装配（按域分组聚合各模块路由）
+    alembic/              # 迁移（空库走启动自举，约定见 backend/README.md）
+    scripts/              # 初始化与搬迁脚本（含 legacy SQLite → PG 搬迁工具）
+  tests/                  # pytest（按 ov_* 域分组 + 双方言迁移回归）
 frontend/
+  contract/openapi.json   # 契约快照（join 门禁基准）
+  scripts/                # generate-api.mjs（TS 类型生成）· contract-check.mjs（join 门禁）
   src/
-    api/           # axios 实例与各模块接口
-    layouts/       # 主框架（侧边栏 + 顶栏）
-    pages/         # overview / tenants / users / audit / login
-    router/        # 路由表与权限守卫
-    types/         # 与后端 schemas 对应的 TS 类型
+    api/                  # axios 模块（module_system / module_monitor / ov/*）
+                          #   + generated/（契约生成的 TS 类型）
+    views/                # 页面：ov/{tenant,user,credential,browse,overview,audit,change-password} 等
+    store/                # Pinia（app / user / menu / dict / setting 等）
+    router/ layouts/ components/ locales/ mock/
+deploy/
+  docker-compose.yml      # 五服务编排（postgres / redis / openviking / backend / nginx）
+  backend.Dockerfile · nginx.conf · .env.production.example
+  README.md               # 部署主文档（启动步骤 / env / 搬迁 / 真机验收记录）
+docs/superpowers/         # 设计文档与任务报告（specs / plans / sdd）
 ```
 
-## 启动
+## 快速启动
 
-> 历史参考：以下启动方式为旧形态；现行部署走 `deploy/docker-compose.yml`（见 `deploy/README.md`），
-> 本地开发后端 `uv run uvicorn app:create_app --factory`，前端 `pnpm dev`。
-
-后端：
+### 后端（`backend/`，Python 3.12+，uv）
 
 ```bash
 cd backend
-uv sync
-uv run uvicorn app.main:app --reload --port 8000   # 旧入口，根 .env.example 已随旧架构删除
-# 首次启动自动建表并创建默认管理员 admin / admin123（请立即修改密码）
-# API 文档: http://127.0.0.1:8000/docs
+uv sync                                 # PG / SQLite 驱动已含核心依赖，无需 extra
+cp env/.env.example env/.env.dev        # 填 PostgreSQL / Redis 连接（先建好空库）
+uv run main.py run --env=dev            # 默认 127.0.0.1:8001
+# API 文档：http://127.0.0.1:8001/docs
 ```
 
-前端：
+- 首次启动自动建表 + 写入种子数据，并按 `FIRST_ADMIN_USERNAME` / `FIRST_ADMIN_PASSWORD`
+  创建首个超管（生产启动校验强制非示例值，项目不提供任何默认口令）。
+- **空库不要直接执行 `upgrade head`**：启动一次应用即完成自举（create_all + stamp head），
+  缘由与完整迁移约定见 `backend/README.md`。
+
+### 前端（`frontend/`，Node ≥ 20.19，pnpm）
 
 ```bash
 cd frontend
-npm install
-npm run dev            # http://127.0.0.1:5173 ，/api 自动代理到 8000
+pnpm install --frozen-lockfile          # 包管理器锁定为 pnpm（packageManager 字段）
+cp .env.development.example .env.development
+pnpm dev                                # http://localhost:5173
 ```
 
-## 本地开发
+- dev 模式将 `/api` 与 `/healthz` 代理到 `VITE_API_BASE_URL`——注意与后端 `SERVER_PORT`
+  对齐（后端默认 8001，示例文件中的 8000 为占位值）。
 
-前端（`frontend/`，Node 22 + npm）：
+## 测试与契约门禁
 
 ```bash
-cd frontend
-npm install
-npm run dev          # http://localhost:5173；默认启用 MSW 模拟接口，无需后端
-npm test             # Vitest 全量用例
-npm run build        # 类型检查 + 生产构建
+# 后端（backend/ 下）
+uv run pytest -q                # 全量用例（含双方言迁移回归 tests/test_m3_migration_dialects.py）
+
+# 前端（frontend/ 下）
+pnpm test                       # Vitest 全量用例
+pnpm ts:check                   # vue-tsc 类型检查
+pnpm lint                       # eslint + prettier + stylelint
 ```
 
-- 连接真实后端开发：`VITE_MOCK=false npm run dev`，Vite 将 `/api` 与 `/healthz`
-  代理到 `http://localhost:8000`（后端在 `backend/` 下 `uv run uvicorn app.main:app --reload`）。
-- 契约：`contract/openapi.json` 是前后端并行期间的唯一契约源；后端接口变更后先更新快照，
-  `npm run gen:api` 重新生成 TS 类型。后端合并后执行
-  `npm run contract:check` 做真实 `/openapi.json` 子集核对（join 门禁）。
+契约工作流（前后端并行开发的对齐机制）：
 
-## 对接的 OpenViking 端点（v0.4.x OpenAPI 实测）
+1. `frontend/contract/openapi.json` 为唯一契约快照源，后端接口变更后先更新快照；
+2. `node scripts/generate-api.mjs` 重新生成 `src/api/generated/api.generated.ts`
+   （信封 `Envelope<T>` / Params / Request / Data 类型，幂等输出，快照 sha256 写入文件头）；
+3. 后端合入后执行 `pnpm contract:check`：以快照为真实后端 `/openapi.json` 的**子集**
+   做核对 + 三段 smoke（join 门禁；栈上经 Nginx `location = /openapi.json` 放行）。
+
+## 身份模型与双链路
+
+与 OpenViking 对齐的三级 key 模型：
+
+| 角色 | 来源与存放 | 用途 |
+| --- | --- | --- |
+| ROOT | `OPENVIKING_ROOT_KEY` 仅存后端 env；编排内部署时必须与 OV conf `server.root_api_key` 同值 | `/admin/*` 与 `/console/*` 管理操作；访问数据面返回 403 |
+| ACCOUNT ADMIN | 创建租户时 OpenViking 返回的账户管理员 key，后端 Fernet 加密落库（`OV_CRYPTO_SECRET`） | 代理该账户的数据面 API |
+| USER | 普通用户 key，签发后仅在界面展示一次，不入库 | 用户自持的数据面访问 |
+
+- **双链路**：管理操作走 Admin API（root key）；用户数据看板走数据面 API（账户 admin key
+  + `X-OpenViking-Account` / `X-OpenViking-User` 头，请求按账户自动隔离，非 ROOT 密钥不可跨账户检索）。
+- **失败约定**：OV 侧 401 → 后端返回 502 信封（DEC-051，防前端无限刷新循环）。
+
+## 对接的 OpenViking 端点
+
+对照 `backend/app/plugin/module_ov_openviking/` 客户端实现整理（v0.4.x–v0.5.x OpenAPI 实测）。
+
+管理面（root key，`Authorization: Bearer`，服务端亦接受 `X-API-Key`）：
 
 | 用途 | 方法 & 路径 |
 | --- | --- |
-| 账户列表 / 创建 | `GET/POST /api/v1/admin/accounts` |
-| 账户详情 / 删除 | `GET/DELETE /api/v1/admin/accounts/{account_id}` |
-| 账户配置 / 设置 | `GET/PATCH .../configuration`、`GET/PATCH .../settings` |
-| 用户列表 / 注册 | `GET/POST .../users` |
+| 账户列表 / 创建 | `GET` / `POST /api/v1/admin/accounts` |
+| 账户详情 / 删除 | `GET` / `DELETE /api/v1/admin/accounts/{account_id}` |
+| 账户配置 / 设置读取 | `GET .../configuration` · `GET .../settings` |
+| 账户用户列表 / 注册 | `GET` / `POST .../users`（注册即签发密钥，body 可带 `seed` / `user_config`） |
 | 用户删除 | `DELETE .../users/{user_id}` |
-| 密钥（重）签发 | `POST .../users/{user_id}/key`（body: `{"seed": "..."} `，seed 可确定性重建） |
-| 角色设置 | `PUT .../users/{user_id}/role` |
-| 全局看板 | `GET /api/v1/console/dashboard/summary`、`/console/audit`、`/console/tokens` |
-| 组件状态 | `GET /api/v1/observer/{queue,models,retrieval,system,vikingdb,filesystem,lock}` |
-| 用户数据 | `/api/v1/skills`、`/api/v1/resources`、`/api/v1/sessions`、`/api/v1/fs/*`、`/api/v1/search/*` |
+| 角色变更 | `PUT .../users/{user_id}/role` |
+| 密钥（重）签发 | `POST .../users/{user_id}/key`（`seed` 可确定性重建） |
 
-> 注意：root key 不能访问数据面 API（403）；数据面请求按账户自动隔离。
+控制台（root key）：
+
+| 用途 | 方法 & 路径 |
+| --- | --- |
+| 全局总览 | `GET /api/v1/console/dashboard/summary` |
+| 控制台审计 | `GET /api/v1/console/audit` |
+| Token 用量 | `GET /api/v1/console/tokens` |
+| Context Commits | `GET /api/v1/console/context-commits` |
+| Observer 组件状态 | `GET /api/v1/observer/{component}` |
+| 健康探针 | `GET /api/v1/debug/health` |
+
+数据面（账户 admin key / 用户 key + `X-OpenViking-Account` / `X-OpenViking-User` 头）：
+
+| 用途 | 方法 & 路径 |
+| --- | --- |
+| Skills | `GET /api/v1/skills` · `GET /api/v1/skills/{skill_name}` |
+| Sessions | `GET /api/v1/sessions` · `GET /api/v1/sessions/{session_id}`（`/context` · `/tool-results`） |
+| 资源文件系统 | `GET /api/v1/fs/{tree,ls,stat,attrs}` |
+| 语义检索 | `POST /api/v1/search/{find,grep,glob}` |
+| 内容读取 / 下载 | `GET /api/v1/content/read` · `GET /api/v1/content/download` |
+| ACL | `GET /api/v1/acl` |
+
+> root key 访问数据面返回 403；数据面请求按账户自动隔离。
+
+## 部署与文档索引
+
+- **部署主文档 `deploy/README.md`**：五服务编排启动步骤、`.env.production.example` 说明、
+  OV conf 最小骨架（root key 同值约束）、SQLite → PG 搬迁指引（M19）、bind mount 属主、
+  prod 形态注意事项与真机验收记录。
+- **后端约定 `backend/README.md`**：目录结构、迁移命令与迁移约定、双方言验证、口令策略、
+  FA 基线裁剪说明。
+- **设计与任务报告 `docs/superpowers/`**（specs / plans / sdd）。
+- 上游基座：FastAPIAdmin v3.4.1（裁剪范围见 `backend/README.md` 基线注记）。
