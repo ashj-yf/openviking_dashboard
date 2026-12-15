@@ -21,9 +21,9 @@
 name: openviking_dashboard
 
 services:
-  # ==================== PostgreSQL（FA 主库） ====================
+  # ==================== PostgreSQL（FA 主库 + OV 向量库，分库） ====================
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
@@ -33,6 +33,9 @@ services:
     # 端口不发布宿主机（端口纪律）：M19 搬迁/验证脚本统一走容器内 exec 形态，见 README §M19 搬迁衔接
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
+      # OV 向量库 init：建独立库 openviking + vector 扩展（仅空数据目录首启执行；
+      # 存量数据目录切换见 README）
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
@@ -65,19 +68,32 @@ services:
       - openviking_dashboard
 
   # ==================== OpenViking（服务端，本编排内第 5 服务） ====================
-  # 官方镜像（pin v0.5.5）；不发布宿主机端口——backend 经 compose 内网
+  # 官方镜像派生（openviking.Dockerfile：官方 v0.5.5 基座 + psycopg2）；不发布宿主机端口
+  # ——backend 经 compose 内网
   # OPENVIKING_BASE_URL=http://openviking:1933 直连；配置经宿主机目录 bind mount
   # 提供（部署前置：deploy/data/openviking/ov.conf，见 README §启动步骤）。
   openviking:
-    image: ghcr.io/volcengine/openviking:${OPENVIKING_IMAGE_TAG:-v0.5.5}
+    build:
+      context: .
+      dockerfile: openviking.Dockerfile
+      args:
+        OPENVIKING_IMAGE_TAG: ${OPENVIKING_IMAGE_TAG:-v0.5.5}
+    image: openviking_dashboard-openviking:${OPENVIKING_IMAGE_TAG:-v0.5.5}
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
       # dashboard 场景不需要 bot gateway（官方默认 1 会一并启动 bot）——显式关闭
       OPENVIKING_WITH_BOT: "0"
+      # OV 向量库 DSN：libpq keyword/value 形态（规避 URI 密码 URL 转义问题），
+      # compose 以既有 POSTGRES_* 拼装，env 模板零新增敏感项；
+      # 密码含空格等特殊字符时需按 libpq 引号规则书写（README 注记）
+      OV_POSTGRES_DSN: "host=postgres port=5432 dbname=openviking user=${POSTGRES_USER} password=${POSTGRES_PASSWORD}"
     volumes:
       # bind mount：ov.conf / data / master.key 全部落宿主机 deploy/data/openviking/
       - ./data/openviking:/app/.openviking
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       # 官方入口自带健康检查（curl http://127.0.0.1:1933/health）
       test: ["CMD", "openviking-entrypoint", "--healthcheck"]
