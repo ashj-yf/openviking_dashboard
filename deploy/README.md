@@ -1,8 +1,11 @@
 # deploy/ —— OpenViking Dashboard（FA 迁移后）部署资产（OV 服务引入）
 
-5 项部署资产 + 真机验收记录。拓扑：**Nginx / Backend / PostgreSQL / Redis / OpenViking**
-五服务容器 + 宿主机目录 bind mount 持久化（`deploy/data/`，无命名卷）。
-OpenViking 服务端运行在本编排内（`ghcr.io/volcengine/openviking`），backend 经
+7 项部署资产 + 真机验收记录。拓扑：**Nginx / Backend / PostgreSQL / Redis / OpenViking**
+五服务容器 + 持久化：PG（FA 主库 `openviking_dashboard` + OV 向量库 `openviking` 分库）/
+Redis（OV 与 FA 共用单实例）/ `deploy/data/` bind mount（无命名卷）。OV 向量数据落
+PG 独立库，队列/缓存/锁/协调挂 Redis DB 0（四挂载点全挂）。
+OpenViking 服务端运行在本编排内（官方 `ghcr.io/volcengine/openviking` 基座派生镜像，
+见 `openviking.Dockerfile`），backend 经
 `OPENVIKING_BASE_URL`（默认 `http://openviking:1933`）内网直连；需指向外部现网 OV
 时经 env 覆写 BASE_URL（注意：覆写后本编排 `openviking` 服务仍会无条件启动、仍需
 `deploy/data/openviking/ov.conf` 就位并通过健康检查——backend `depends_on` 硬依赖
@@ -16,6 +19,8 @@ OpenViking 服务端运行在本编排内（`ghcr.io/volcengine/openviking`）�
 | `backend.Dockerfile` | 后端镜像：uv 装依赖（Tsinghua 源）+ `uvicorn "app:create_app" --factory`（容器内 8001，FA 惯例） |
 | `nginx.conf` | `location = /healthz` 根路径精确透传（C1）+ `location ^~ /api/v1` 不 strip 前缀反代 + SPA fallback + 静态缓存 |
 | `nginx.Dockerfile` | nginx 镜像多阶段构建：node 阶段 `pnpm --frozen-lockfile` + `vite build` 产出前端 → COPY 进 nginx 运行时（「构建即全量」：无宿主机人工前置构建） |
+| `openviking.Dockerfile` | OV 派生镜像：官方基座 + psycopg2（官方基座 v0.5.5 实测已含 psycopg2-binary 2.9.12；派生层 ensurepip+安装为显式版本规格锁定 `>=2.9,<3` 与基座回归兜底——基座 venv 无 pip，ensurepip 必要） |
+| `postgres-init/` | OV 向量库 init SQL：建独立库 `openviking` + vector 扩展，仅空数据目录首启执行 |
 | `.env.production.example` | 环境变量模板（敏感值全部 change-me 占位） |
 | `README.md` | 本文件 |
 
@@ -37,18 +42,54 @@ OpenViking 服务端运行在本编排内（`ghcr.io/volcengine/openviking`）�
 #    up -d --build 一条命令完成全栈构建与启动，无需宿主机构建前端。
 
 # 0.5) OV 服务端配置：在宿主机准备 deploy/data/openviking/ov.conf（bind mount 进
-#      容器 /app/.openviking/ov.conf，容器以官方默认读取该路径）。最小骨架如下
-#      （其余段用官方默认，完整模板见 OV 仓库 examples/ov.conf.example）；
+#      容器 /app/.openviking/ov.conf，容器以官方默认读取该路径）。完整骨架如下
+#      （与本地 deploy/data/openviking/ov.conf 同形；其余段用官方默认，完整模板见
+#      OV 仓库 examples/ov.conf.example）；
 #      **server.root_api_key 必须与 env 的 OPENVIKING_ROOT_KEY 同值**：
-#   {
-#     "server": {"port": 1933, "root_api_key": "<与 OPENVIKING_ROOT_KEY 同值>"},
-#     "embedding": {"dense": {"provider": "volcengine", "model": "<模型名>",
-#                   "api_key": "<ark api key>", "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-#                   "dimension": 1024}},
-#     "vlm": {"provider": "volcengine", "model": "<模型名>", "api_key": "<ark api key>",
-#             "api_base": "https://ark.cn-beijing.volces.com/api/v3"}
-#   }
+```
 
+```json
+{
+  "server": {"port": 1933, "root_api_key": "<与 OPENVIKING_ROOT_KEY 同值>"},
+  "storage": {
+    "vectordb": {
+      "backend": "pgvector",
+      "name": "context",
+      "distance_metric": "cosine",
+      "dimension": 1024,
+      "pgvector": {"dsn_env": "OV_POSTGRES_DSN", "index_type": "flat"}
+    },
+    "agfs": {
+      "backend": "local",
+      "queuefs": {"backend": "cache"},
+      "cachefs": {"backend": "cache"},
+      "pathlock": {"provider": "cache"},
+      "coordination": {"provider": "cache"}
+    }
+  },
+  "cache": {
+    "provider": "redis",
+    "params": {
+      "mode": "standalone",
+      "endpoints": ["redis://redis:6379"],
+      "password_env": "REDIS_PASSWORD",
+      "db": 0
+    }
+  },
+  "embedding": {"dense": {"provider": "volcengine", "model": "<模型名>",
+                "api_key": "<ark api key>", "api_base": "https://ark.cn-beijing.volces.com/api/v3",
+                "dimension": 1024}},
+  "vlm": {"provider": "volcengine", "model": "<模型名>", "api_key": "<ark api key>",
+          "api_base": "https://ark.cn-beijing.volces.com/api/v3"}
+}
+```
+
+注记：`index_type` 官方默认 `flat`（数据量上量后可切 `hnsw`，dimension ≤ 2000）；
+`db: 0` 为 D4 裁决 OV 侧 DB 落位（FA 用 DB 1）；expiry 分布式调度未启用（单副本
+YAGNI，启用需派生镜像追加装 `redis` 包 + conf 开启
+`memory.session_auto_commit.idle_backend` 或 `compile_api.scheduler_enabled`）。
+
+```bash
 # 1) 准备环境变量：复制模板到仓库外安全位置并填真实值（任何真实密钥不得进 git）
 cp deploy/.env.production.example ~/secrets/openviking_dashboard.env   # 逐项替换 change-me
 
@@ -98,12 +139,26 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
   `depends_on` 要求其 healthy（纯外部 OV 形态需另行引入 compose profiles，当前不支持）；
   root key 同值约束相应变为与外部 OV 一致；OV 侧 401 → FA 返回 502 信封
   （DEC-051，防前端无限刷新循环）不变；
-- Redis 为 **OV 与 FA 共用单实例**（D4 裁决）：FA 逻辑用 DB 1（`REDIS_DB_NAME=1`）
-  + `ov_dash:` 键前缀，OV 侧用 DB 0——同一 `redis` service 互通，逻辑隔离；
-  OV 自身不依赖 Redis（Redis 仅为其可选 ragfs-cache provider，默认未启用）；
+- Redis 为 **OV 与 FA 共用单实例**（D4 裁决）：FA 用 DB 1（`REDIS_DB_NAME=1`）
+  + `ov_dash:` 前缀，OV 用 DB 0——OV 四挂载点（QueueFS/CacheFS/PathLock/Coordination）
+  全走 `cache.provider=redis`；Redis 开 AOF（everysec）；淘汰策略保持 `noeviction`
+  （D4 禁 allkeys-*；OV 大规模生产要求 volatile-lru，单副本小栈 noeviction 更保守
+  ——内存满宁可报错不静默驱逐）；
 - 容器健康检查用 `/openapi.json` 而**不是** `/healthz`：`/healthz` 每次调用会对 OV
   发真实探针（配了 root key 时一次两个请求）；OV 已在本编排内、探针不构成外部压力，
-  但低频原则保留该形态；`/healthz` 只作显式探活（人工/外部监控），不作高频健康检查。
+  但低频原则保留该形态；`/healthz` 只作显式探活（人工/外部监控），不作高频健康检查；
+- **OV 对接存量切换路径**（存量部署接入本编排 PG/Redis 形态前逐条核对）：
+  ① 数据目录非空的既有部署换 `pgvector/pgvector:pg16` 后 init 不重跑——手动执行
+  `docker compose -f deploy/docker-compose.yml exec postgres psql -U $POSTGRES_USER -c 'CREATE DATABASE openviking'`
+  与 `... -d openviking -c 'CREATE EXTENSION IF NOT EXISTS vector'`；
+  ② OV 原本地 vectordb 数据（`deploy/data/openviking/data`）切换后弃用不迁移，
+  存量数据需迁移时走 OV 官方迁移工具另行处理；
+  ③ `POSTGRES_PASSWORD` 含空格等特殊字符时 `OV_POSTGRES_DSN`（libpq keyword/value
+  形态）需按 libpq 引号规则书写；
+  ④ Redis 由纯 RDB 切换为 AOF（`--appendonly yes`）后，Redis 7 启动优先加载 AOF
+  ——存量部署 `deploy/data/redis` 若已有 `dump.rdb` 数据集，就地升级不会被加载；
+  处置：接受该数据集丢弃（FA 会话/缓存级，重新登录即可）或在升级前经运行时
+  `CONFIG SET appendonly yes` 完成 AOF 重写后再重启。
 
 ## 生产形态（ENVIRONMENT=prod）注意事项
 
@@ -126,7 +181,8 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
   将宿主机目录属主对齐容器内运行用户（redis:7-alpine 为 uid 999：
   `sudo chown -R 999:999 deploy/data/redis`；postgres 镜像 entrypoint 会自举
   chown 一般无需干预；OV 以镜像默认用户运行，首次部署核对容器日志）；
-- `deploy/data/` 已被仓库根 .gitignore（`data/` 规则）覆盖，运行时数据不会进 git。
+- `deploy/data/` 已被仓库根 .gitignore（`data/` 规则）覆盖，运行时数据不会进 git；
+- `deploy/postgres-init/` 为只读脚本挂载（:ro），无属主处理需求。
 
 ## 真机验收记录（M20.2，2026-12-13）
 

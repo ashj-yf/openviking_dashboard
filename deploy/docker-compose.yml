@@ -9,8 +9,9 @@
 #   docker compose -f deploy/docker-compose.yml --env-file <你的env文件> up -d --build
 #   docker compose -f deploy/docker-compose.yml --env-file <你的env文件> down
 #
-# 构建纪律「构建即全量」：--build 一条命令完成 backend 与 nginx（含前端产物，
-# 见 deploy/nginx.Dockerfile）的全部构建，无宿主机人工前置构建步骤。
+# 构建纪律「构建即全量」：--build 一条命令完成 backend、nginx（含前端产物，
+# 见 deploy/nginx.Dockerfile）与 openviking（官方镜像派生 + psycopg2，见
+# deploy/openviking.Dockerfile）三镜像的全部构建，无宿主机人工前置构建步骤。
 #
 # 端口纪律：全栈唯一对外端口为 Nginx 的 127.0.0.1:${openviking_dashboard_HTTP_PORT:-18080}
 # （HTTP）；PostgreSQL / Redis / OpenViking 一律不发布宿主机端口（中间件排障走
