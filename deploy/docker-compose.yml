@@ -24,7 +24,7 @@ name: openviking_dashboard
 services:
   # ==================== PostgreSQL（FA 主库 + OV 向量库，分库） ====================
   postgres:
-    image: pgvector/pgvector:pg16
+    image: docker.m.daocloud.io/pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
@@ -49,7 +49,7 @@ services:
   # ==================== Redis（OV 与 FA 共用单实例，D4 裁决） ====================
   # FA 用 DB 1（REDIS_DB_NAME=1）+ ov_dash: 前缀，OV 侧逻辑用 DB 0——共用实例、逻辑隔离。
   redis:
-    image: redis:7-alpine
+    image: docker.m.daocloud.io/library/redis:7-alpine
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
