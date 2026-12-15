@@ -13,7 +13,9 @@
 # 见 deploy/nginx.Dockerfile）与 openviking（官方镜像派生 + psycopg2，见
 # deploy/openviking.Dockerfile）三镜像的全部构建，无宿主机人工前置构建步骤。
 #
-# 端口纪律：全栈唯一对外端口为 Nginx 的 127.0.0.1:${openviking_dashboard_HTTP_PORT:-18080}
+# 端口纪律：全栈唯一对外端口为 Nginx 的 ${openviking_dashboard_HTTP_BIND:-127.0.0.1}:${openviking_dashboard_HTTP_PORT:-18080}
+# （绑定默认仅回环 127.0.0.1——本地开发安全默认；服务器外部访问在 .env 设
+# openviking_dashboard_HTTP_BIND=0.0.0.0 放开）
 # （HTTP）；PostgreSQL / Redis / OpenViking 一律不发布宿主机端口（中间件排障走
 # docker compose exec，临时暴露自行加映射后务必移除）。宿主机 80 / 8000 常被占用
 # ——默认位避让为 18080，可用 openviking_dashboard_HTTP_PORT 覆写。
@@ -185,7 +187,7 @@ services:
     environment:
       TZ: Asia/Shanghai
     ports:
-      - "127.0.0.1:${openviking_dashboard_HTTP_PORT:-18080}:80"
+      - "${openviking_dashboard_HTTP_BIND:-127.0.0.1}:${openviking_dashboard_HTTP_PORT:-18080}:80"
     volumes:
       # 运维可调配置：bind mount 保留（改配置无需重建镜像）；前端产物已在镜像内
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
