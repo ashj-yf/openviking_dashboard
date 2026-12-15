@@ -54,8 +54,10 @@ services:
       TZ: Asia/Shanghai
       REDIS_PASSWORD: "${REDIS_PASSWORD:?错误-请设置 REDIS_PASSWORD}"
     # compose 插值直填实际口令（exec 形式无 shell，不能用 $$ 环境引用；与 upstream 惯例一致）；
-    # --maxmemory-policy noeviction 显式落「禁 allkeys-*」红线（评审 M-1：不靠 Redis 默认值隐式满足）
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory-policy", "noeviction"]
+    # --maxmemory-policy noeviction 显式落「禁 allkeys-*」红线（评审 M-1）；
+    # --appendonly yes：OV 队列/锁迁入 redis 后按 OV 生产规范开 AOF
+    # （appendfsync 默认 everysec，崩溃丢失窗口 ≈1s）
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
     volumes:
       - ./data/redis:/data
     healthcheck:
@@ -88,11 +90,15 @@ services:
       # compose 以既有 POSTGRES_* 拼装，env 模板零新增敏感项；
       # 密码含空格等特殊字符时需按 libpq 引号规则书写（README 注记）
       OV_POSTGRES_DSN: "host=postgres port=5432 dbname=openviking user=${POSTGRES_USER} password=${POSTGRES_PASSWORD}"
+      # ov.conf cache.params.password_env 的解析目标（Redis 密码经 env 注入，不落 conf）
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
     volumes:
       # bind mount：ov.conf / data / master.key 全部落宿主机 deploy/data/openviking/
       - ./data/openviking:/app/.openviking
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       # 官方入口自带健康检查（curl http://127.0.0.1:1933/health）
