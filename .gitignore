@@ -310,3 +310,6 @@ dist
 .claude/settings.local.json.bak.*
 .claude/.automode-history/
 .claude/.auto_mode_approved.json
+
+# Superpowers workflow local artifacts (plans/reports stay local-only)
+.superpowers/
