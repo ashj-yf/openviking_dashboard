@@ -55,7 +55,7 @@ services:
       TZ: Asia/Shanghai
       REDIS_PASSWORD: "${REDIS_PASSWORD:?错误-请设置 REDIS_PASSWORD}"
     # compose 插值直填实际口令（exec 形式无 shell，不能用 $$ 环境引用；与 upstream 惯例一致）；
-    # --maxmemory-policy noeviction 显式落「禁 allkeys-*」红线（评审 M-1）；
+    # --maxmemory-policy noeviction 显式落「禁 allkeys-*」红线（评审 M-1：不靠 Redis 默认值隐式满足）；
     # --appendonly yes：OV 队列/锁迁入 redis 后按 OV 生产规范开 AOF
     # （appendfsync 默认 everysec，崩溃丢失窗口 ≈1s）
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
@@ -71,7 +71,7 @@ services:
       - openviking_dashboard
 
   # ==================== OpenViking（服务端，本编排内第 5 服务） ====================
-  # 官方镜像派生（openviking.Dockerfile：官方 v0.5.5 基座 + psycopg2）；不发布宿主机端口
+  # 官方镜像派生（openviking.Dockerfile：官方基座（tag 经 OPENVIKING_IMAGE_TAG 参数化） + psycopg2）；不发布宿主机端口
   # ——backend 经 compose 内网
   # OPENVIKING_BASE_URL=http://openviking:1933 直连；配置经宿主机目录 bind mount
   # 提供（部署前置：deploy/data/openviking/ov.conf，见 README §启动步骤）。

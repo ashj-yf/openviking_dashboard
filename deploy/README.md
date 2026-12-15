@@ -1,6 +1,6 @@
 # deploy/ —— OpenViking Dashboard（FA 迁移后）部署资产（OV 服务引入）
 
-7 项部署资产 + 真机验收记录。拓扑：**Nginx / Backend / PostgreSQL / Redis / OpenViking**
+8 项部署资产 + 真机验收记录。拓扑：**Nginx / Backend / PostgreSQL / Redis / OpenViking**
 五服务容器 + 持久化：PG（FA 主库 `openviking_dashboard` + OV 向量库 `openviking` 分库）/
 Redis（OV 与 FA 共用单实例）/ `deploy/data/` bind mount（无命名卷）。OV 向量数据落
 PG 独立库，队列/缓存/锁/协调挂 Redis DB 0（四挂载点全挂）。
