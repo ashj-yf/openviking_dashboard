@@ -274,3 +274,39 @@ FA 种子 + 合成搬迁数据的近似验收，不代表真库搬迁已完成�
 挂载属主问题按 §bind mount 与宿主机目录属主 指引处理（本机未触发 EACCES）；
 OV conf 的 embedding/vlm 为占位 key（/health 与队列探针不依赖其联通，生产部署按
 §启动步骤 0.5 填真实值）。
+
+## 真机验收记录（OV 对接 PG/Redis，2026-12-15）
+
+验收环境：本机 compose 全栈（`ENVIRONMENT=dev` + 临时值环境变量注入，验收后
+`down` + 手动删除 `deploy/data/{postgres,redis,openviking/data}`，清栈不留驻；
+本地 `ov.conf` 保留）。ov.conf 按 §启动步骤 0.5 骨架全量落位：`server.root_api_key`
+与 env `OPENVIKING_ROOT_KEY` 同值注入，embedding/vlm 占位 key。
+
+验收六组断言（每步输出摘要）：
+
+1. 拓扑（compose ps）：`up -d --build` 三镜像构建成功（backend / nginx 含前端多阶段 /
+   openviking 派生）→ 五容器全 Up (healthy)；Ports 列**仅 nginx 行**有
+   `127.0.0.1:18080->80/tcp`，postgres/redis/openviking/backend 仅内部 EXPOSE
+   （8001/1933/5432/6379，无宿主机发布）——端口纪律命中；openviking 直达 Healthy
+   （conf 通过官方启动校验，storage/cache 段生效）。
+2. PG 独立库（exec psql -d openviking）：`SELECT extname … 'vector'` → 1 行；
+   `\dt` → 3 张 OV 表（`_ov_collection_meta` / `_ov_index_context` / `context`）
+   ——postgres-init 首启自举实证。
+3. OV 派生镜像（exec python）：`psycopg2 2.9.12`（规格 `>=2.9,<3`，pgvector 驱动在位）。
+4. Redis AOF（INFO persistence）：`aof_enabled:1`、`aof_last_write_status:ok`；
+   `deploy/data/redis/appendonlydir/` 落 `appendonly.aof.1.base.rdb` / `.incr.aof` /
+   `.manifest` 三文件（宿主机 bind mount 实证）。
+5. Redis DB 0 keyspace（INFO keyspace）：`db0:keys=42,expires=8`（OV 侧队列/锁真实
+   落位——OV 首启内部任务已入队，队列写入探针兜底未触发）；`db1:keys=19`（FA 侧
+   惰性写，不作为断言条件）。
+6. 业务三连：`GET /healthz` → 200 `{"status":"ok","db":true,"openviking":true,
+   "version":"v0.5.5"}`；登录（form-data）→ `success=true, code=0`；Bearer
+   `GET /api/v1/ov_overview/observer/queue` → HTTP 200 `code=0`，OV 队列表格真实返回
+   （Embedding 队列 Errors=5 系占位 key 所致，见已知边界）。
+
+清栈：`down` + 删 `deploy/data/{postgres,redis,openviking/data}`——五容器与网络全移除、
+无 `openviking_dashboard` 残留容器；本地 `ov.conf` 保留（gitignored，不进任何提交）。
+
+已知边界：embedding/vlm 为占位 key——OV 首启内部索引任务的 Embedding 解析允许失败
+（队列 Errors/Requeued 列即来源于此），本验收断言点仅在任务记录落 redis DB 0 与
+OV 域接口真实打通，不依赖解析成功；生产部署按 §启动步骤 0.5 填真实值。
