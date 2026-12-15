@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker.m.daocloud.io/docker/dockerfile:1.7
 
 # ============================================================================ #
 # OpenViking Dashboard（FA 迁移后）Nginx 前端镜像——多阶段构建
