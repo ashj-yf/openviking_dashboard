@@ -32,7 +32,7 @@
                 :class="
                   panelAlign === 'center'
                     ? 'min-h-0 flex-1 py-4'
-                    : 'min-h-[min(720px,calc(100vh-13rem))]'
+                    : 'min-h-[calc(100vh-13rem)]'
                 "
               >
                 <div class="auth-right-wrap">
