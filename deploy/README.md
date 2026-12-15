@@ -149,8 +149,8 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
   但低频原则保留该形态；`/healthz` 只作显式探活（人工/外部监控），不作高频健康检查；
 - **OV 对接存量切换路径**（存量部署接入本编排 PG/Redis 形态前逐条核对）：
   ① 数据目录非空的既有部署换 `pgvector/pgvector:pg16` 后 init 不重跑——手动执行
-  `docker compose -f deploy/docker-compose.yml exec postgres psql -U $POSTGRES_USER -c 'CREATE DATABASE openviking'`
-  与 `... -d openviking -c 'CREATE EXTENSION IF NOT EXISTS vector'`；
+  `docker compose -f deploy/docker-compose.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" -c "CREATE DATABASE openviking"'`
+  与 `docker compose -f deploy/docker-compose.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d openviking -c "CREATE EXTENSION IF NOT EXISTS vector"'`；
   ② OV 原本地 vectordb 数据（`deploy/data/openviking/data`）切换后弃用不迁移，
   存量数据需迁移时走 OV 官方迁移工具另行处理；
   ③ `POSTGRES_PASSWORD` 含空格等特殊字符时 `OV_POSTGRES_DSN`（libpq keyword/value
