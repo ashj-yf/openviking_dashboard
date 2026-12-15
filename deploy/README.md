@@ -15,6 +15,7 @@ OpenViking 服务端运行在本编排内（`ghcr.io/volcengine/openviking`）�
 | `docker-compose.yml` | 5 服务 + 内网；全 bind mount 无命名卷；全部敏感值经 `--env-file`/进程环境注入（`${VAR:?}` 硬校验） |
 | `backend.Dockerfile` | 后端镜像：uv 装依赖（Tsinghua 源）+ `uvicorn "app:create_app" --factory`（容器内 8001，FA 惯例） |
 | `nginx.conf` | `location = /healthz` 根路径精确透传（C1）+ `location ^~ /api/v1` 不 strip 前缀反代 + SPA fallback + 静态缓存 |
+| `nginx.Dockerfile` | nginx 镜像多阶段构建：node 阶段 `pnpm --frozen-lockfile` + `vite build` 产出前端 → COPY 进 nginx 运行时（「构建即全量」：无宿主机人工前置构建） |
 | `.env.production.example` | 环境变量模板（敏感值全部 change-me 占位） |
 | `README.md` | 本文件 |
 
@@ -31,10 +32,9 @@ OpenViking 服务端运行在本编排内（`ghcr.io/volcengine/openviking`）�
 ## 启动步骤
 
 ```bash
-# 0) 前置：Docker + Compose；宿主机 frontend/dist（vite 构建产物）
-cd frontend
-pnpm install --frozen-lockfile
-pnpm run build          # 产出 frontend/dist（nginx 只读挂载）
+# 0) 前置：Docker + Compose。前端产物由 nginx 镜像构建阶段自动产出
+#    （deploy/nginx.Dockerfile 多阶段构建）——「构建即全量」：
+#    up -d --build 一条命令完成全栈构建与启动，无需宿主机构建前端。
 
 # 0.5) OV 服务端配置：在宿主机准备 deploy/data/openviking/ov.conf（bind mount 进
 #      容器 /app/.openviking/ov.conf，容器以官方默认读取该路径）。最小骨架如下
