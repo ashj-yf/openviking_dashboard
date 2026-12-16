@@ -1,0 +1,10 @@
+# 后端运行时产物（根 .gitignore 已覆盖 *.db、logs、__pycache__、.venv、.pytest_cache，此处补充后端特有项）
+/logs/
+/static/upload/
+*.db-wal
+*.db-shm
+.ruff_cache/
+
+# 说明：根 .gitignore 的 `data/` 与 `ENV/` 规则会整体排除 backend/data/ 与 backend/env/，
+# 其中需要入库的 data/ip2region/ip2region_v4.xdb 与 env/.env.example 须以 `git add -f` 纳入
+#（已跟踪文件的后续修改不受 ignore 规则影响）；真实的 env/.env.dev、env/.env.prod 始终不入库。

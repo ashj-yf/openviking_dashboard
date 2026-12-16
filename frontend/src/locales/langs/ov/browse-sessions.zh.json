@@ -1,0 +1,15 @@
+{
+  "ovBrowseSessions": {
+    "title": "会话记录",
+    "colName": "名称",
+    "colTime": "时间",
+    "colStatus": "状态",
+    "drawerTitle": "会话详情",
+    "contextLabel": "上下文",
+    "toolResultsLabel": "工具结果",
+    "noToolResults": "无工具结果",
+    "emptySessions": "暂无会话",
+    "unnamedSession": "(未命名会话)",
+    "toolResultIndex": "结果 #{index}"
+  }
+}

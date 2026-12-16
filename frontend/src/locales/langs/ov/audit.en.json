@@ -1,0 +1,25 @@
+{
+  "ovAudit": {
+    "title": "Audit Logs",
+    "localTabAdmin": "Platform Audit",
+    "localTabTeam": "Team Audit",
+    "ovTab": "OV Audit",
+    "actionAll": "All",
+    "actorPlaceholder": "Actor",
+    "query": "Query",
+    "reset": "Reset",
+    "colTime": "Time",
+    "colActor": "Actor",
+    "colAction": "Action",
+    "colTarget": "Target",
+    "colIp": "IP",
+    "colActions": "Actions",
+    "detail": "Detail",
+    "detailTitle": "Audit Detail",
+    "noDetail": "No detail",
+    "retry": "Retry",
+    "ovInfo": "Raw audit data from the OV side; fields are fixed by real-device captures",
+    "ovViewFullJson": "View Full JSON",
+    "ovJsonDrawerTitle": "OV Audit Raw JSON"
+  }
+}

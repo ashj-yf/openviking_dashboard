@@ -1,0 +1,7 @@
+# ============================================================================
+# 完整依赖入口（核心 + PostgreSQL + SQLite 双库驱动）。
+# 推荐直接使用 `uv sync`（以 pyproject.toml + uv.lock 为准）；本文件供不便使用 uv 的环境 pip 安装。
+# ============================================================================
+-r requirements/base.txt
+-r requirements/db/postgres.txt
+-r requirements/db/sqlite.txt

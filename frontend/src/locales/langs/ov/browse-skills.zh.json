@@ -1,0 +1,14 @@
+{
+  "ovBrowseSkills": {
+    "title": "Skills",
+    "colName": "名称",
+    "colDescription": "描述",
+    "colUpdatedAt": "更新时间",
+    "colActions": "操作",
+    "detailAction": "详情",
+    "missingNameHint": "该条目缺少技能名，无法打开详情",
+    "drawerTitle": "技能详情",
+    "drawerTitleWithName": "技能详情 · {name}",
+    "noContent": "无 SKILL.md 内容"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "ovBrowseSearch": {
+    "title": "Search",
+    "modeFind": "Semantic find",
+    "modeGrep": "Content grep",
+    "modeGlob": "Filename glob",
+    "uriPlaceholder": "Search scope uri",
+    "uriPrefixError": "uri must start with viking://",
+    "findPlaceholder": "Enter search text",
+    "grepPlaceholder": "Content grep keywords",
+    "globPlaceholder": "Filename glob pattern",
+    "submit": "Search",
+    "advancedToggle": "Advanced options",
+    "advancedCollapse": "Collapse advanced options",
+    "limitPlaceholder": "limit",
+    "scoreThresholdPlaceholder": "score_threshold",
+    "nodeLimitPlaceholder": "node_limit",
+    "advancedNumericError": "Advanced parameters must be numeric (score_threshold ranges 0-1)",
+    "noResults": "No hits",
+    "personalSpaceTag": "Personal space"
+  }
+}

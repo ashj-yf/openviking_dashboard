@@ -1,0 +1,209 @@
+# ============================================================================ #
+# OpenViking Dashboard（FA 迁移后）部署编排——OV 服务引入
+#
+# 5 服务容器 + 1 内网：Nginx / Backend / PostgreSQL / Redis / OpenViking。
+# 全部持久化使用宿主机目录 bind mount（deploy/data/{postgres,redis,openviking}），
+# 无命名卷——数据直接落宿主机，docker compose down 不删数据，重置需手动清理目录。
+#
+# 使用方式（全部敏感值经环境变量注入，模板见 deploy/.env.production.example）：
+#   docker compose -f deploy/docker-compose.yml --env-file <你的env文件> up -d --build
+#   docker compose -f deploy/docker-compose.yml --env-file <你的env文件> down
+#
+# 构建纪律「构建即全量」：--build 一条命令完成 backend、nginx（含前端产物，
+# 见 deploy/nginx.Dockerfile）与 openviking（官方镜像派生 + psycopg2，见
+# deploy/openviking.Dockerfile）三镜像的全部构建，无宿主机人工前置构建步骤。
+#
+# 端口纪律：全栈唯一对外端口为 Nginx 的 127.0.0.1:${openviking_dashboard_HTTP_PORT:-18080}
+# （HTTP）；PostgreSQL / Redis / OpenViking 一律不发布宿主机端口（中间件排障走
+# docker compose exec，临时暴露自行加映射后务必移除）。宿主机 80 / 8000 常被占用
+# ——默认位避让为 18080，可用 openviking_dashboard_HTTP_PORT 覆写。
+# ============================================================================ #
+
+name: openviking_dashboard
+
+services:
+  # ==================== PostgreSQL（FA 主库 + OV 向量库，分库） ====================
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      POSTGRES_USER: "${POSTGRES_USER:?错误-请设置 POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?错误-请设置 POSTGRES_PASSWORD}"
+      POSTGRES_DB: "${POSTGRES_DB:?错误-请设置 POSTGRES_DB}"
+    # 端口不发布宿主机（端口纪律）：M19 搬迁/验证脚本统一走容器内 exec 形态，见 README §M19 搬迁衔接
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      # OV 向量库 init：建独立库 openviking + vector 扩展（仅空数据目录首启执行；
+      # 存量数据目录切换见 README）
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - openviking_dashboard
+
+  # ==================== Redis（OV 与 FA 共用单实例，D4 裁决） ====================
+  # FA 用 DB 1（REDIS_DB_NAME=1）+ ov_dash: 前缀，OV 侧逻辑用 DB 0——共用实例、逻辑隔离。
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?错误-请设置 REDIS_PASSWORD}"
+    # compose 插值直填实际口令（exec 形式无 shell，不能用 $$ 环境引用；与 upstream 惯例一致）；
+    # --maxmemory-policy noeviction 显式落「禁 allkeys-*」红线（评审 M-1：不靠 Redis 默认值隐式满足）；
+    # --appendonly yes：OV 队列/锁迁入 redis 后按 OV 生产规范开 AOF
+    # （appendfsync 默认 everysec，崩溃丢失窗口 ≈1s）
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    volumes:
+      - ./data/redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks:
+      - openviking_dashboard
+
+  # ==================== OpenViking（服务端，本编排内第 5 服务） ====================
+  # 官方镜像派生（openviking.Dockerfile：官方基座（tag 经 OPENVIKING_IMAGE_TAG 参数化） + psycopg2）；不发布宿主机端口
+  # ——backend 经 compose 内网
+  # OPENVIKING_BASE_URL=http://openviking:1933 直连；配置经宿主机目录 bind mount
+  # 提供（部署前置：deploy/data/openviking/ov.conf，见 README §启动步骤）。
+  openviking:
+    build:
+      context: .
+      dockerfile: openviking.Dockerfile
+      args:
+        OPENVIKING_IMAGE_TAG: ${OPENVIKING_IMAGE_TAG:-v0.5.5}
+    image: openviking_dashboard-openviking:${OPENVIKING_IMAGE_TAG:-v0.5.5}
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      # dashboard 场景不需要 bot gateway（官方默认 1 会一并启动 bot）——显式关闭
+      OPENVIKING_WITH_BOT: "0"
+      # OV 向量库 DSN：libpq keyword/value 形态（规避 URI 密码 URL 转义问题），
+      # compose 以既有 POSTGRES_* 拼装，env 模板零新增敏感项；
+      # 密码含空格等特殊字符时需按 libpq 引号规则书写（README 注记）
+      OV_POSTGRES_DSN: "host=postgres port=5432 dbname=openviking user=${POSTGRES_USER} password=${POSTGRES_PASSWORD}"
+      # ov.conf cache.params.password_env 的解析目标（Redis 密码经 env 注入，不落 conf）
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      # bind mount：ov.conf / data / master.key 全部落宿主机 deploy/data/openviking/
+      - ./data/openviking:/app/.openviking
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # 官方入口自带健康检查（curl http://127.0.0.1:1933/health）
+      test: ["CMD", "openviking-entrypoint", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - openviking_dashboard
+
+  # ==================== Backend（FA FastAPI） ====================
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/backend.Dockerfile
+    image: openviking_dashboard-backend:${openviking_dashboard_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      # 运行环境：dev＝验收/内网（无 TLS 终结时必须 dev，否则 HTTPSRedirectMiddleware
+      # 会把 HTTP 全量 301）；prod＝真实部署（需边缘 TLS 终结，见 README §生产形态）
+      ENVIRONMENT: "${ENVIRONMENT:?错误-请设置 ENVIRONMENT（dev 验收 / prod 生产）}"
+      # 前缀形态（M18 评审遗留项定死）：FA OpenAPI paths 无前缀，root_path 语义由
+      # settings.ROOT_PATH 承接——nginx 反代不 strip /api/v1，这里必须保持 /api/v1
+      ROOT_PATH: /api/v1
+      # PostgreSQL（compose 内 service 名互通）
+      DATABASE_TYPE: postgres
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_USER: ${POSTGRES_USER}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      DATABASE_NAME: ${POSTGRES_DB}
+      # Redis（D4 共用单实例默认形态；REDIS_HOST 留口供未来拆分独立实例，评审 M-2）
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_DB_NAME: "1"
+      # 认证与加密密钥（全部必填，模板见 deploy/.env.production.example）
+      SECRET_KEY: "${SECRET_KEY:?错误-请设置 SECRET_KEY（openssl rand -hex 32）}"
+      OV_CRYPTO_SECRET: "${OV_CRYPTO_SECRET:?错误-请设置 OV_CRYPTO_SECRET（旧版 .env 的 SECRET_KEY 原值）}"
+      # OpenViking 服务端（本编排 openviking 服务；指向外部现网 OV 时经 env 覆写本值）
+      OPENVIKING_BASE_URL: "${OPENVIKING_BASE_URL:-http://openviking:1933}"
+      OPENVIKING_ROOT_KEY: ${OPENVIKING_ROOT_KEY:-}
+      # .env 权威超管（成对必填；搬迁目标库请与现网 username 错开，见 M19 §6.4）
+      FIRST_ADMIN_USERNAME: "${FIRST_ADMIN_USERNAME:?错误-请设置 FIRST_ADMIN_USERNAME}"
+      FIRST_ADMIN_PASSWORD: "${FIRST_ADMIN_PASSWORD:?错误-请设置 FIRST_ADMIN_PASSWORD}"
+      # 演示模式关闭（简报 §2）；CAPTCHA 默认开（生产），验收/联调注入 false 过滑块
+      DEMO_ENABLE: "false"
+      CAPTCHA_ENABLE: ${CAPTCHA_ENABLE:-true}
+      LOGGER_LEVEL: ${LOGGER_LEVEL:-INFO}
+      # 生产 CORS 白名单（dev 不需要；prod 建议显式配置）
+      PROD_CORS_ORIGINS: ${PROD_CORS_ORIGINS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      openviking:
+        condition: service_healthy
+    healthcheck:
+      # 用 /openapi.json 而非 /healthz 做容器健康检查：/healthz 每次调用会对 OV 发起
+      # 真实探针（配了 OPENVIKING_ROOT_KEY 时一次两个请求）；OV 现已在本编排内、探针
+      # 不构成外部压力，但按低频原则仍保留零外部依赖的 /openapi.json 形态（进程在即 200）。
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/openapi.json', timeout=5).status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      - openviking_dashboard
+
+  # ==================== Nginx（前端静态 + 反代 + /healthz 透传） ====================
+  # 前端产物由镜像构建阶段产出（deploy/nginx.Dockerfile 多阶段：node 构建 → nginx 托管），
+  # 落实「构建即全量」纪律——up -d --build 一条命令完成全栈构建，无宿主机人工前置；
+  # 不再 bind mount frontend/dist（产物单一事实源=源码，陈旧挂载坑已消除）。
+  nginx:
+    build:
+      context: ..
+      dockerfile: deploy/nginx.Dockerfile
+    image: openviking_dashboard-nginx:${openviking_dashboard_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${openviking_dashboard_HTTP_PORT:-18080}:80"
+    volumes:
+      # 运维可调配置：bind mount 保留（改配置无需重建镜像）；前端产物已在镜像内
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      # 经代理链路探 /openapi.json：同时验证 nginx 自身配置与 backend 可达性，
+      # 不用 /healthz（理由同 backend healthcheck：避免心跳打外部 OV）
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/openapi.json || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - openviking_dashboard
+
+# ==================== 网络 ====================
+networks:
+  openviking_dashboard:
+    driver: bridge

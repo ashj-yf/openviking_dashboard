@@ -1,0 +1,12 @@
+<svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OpenViking Dashboard">
+  <!-- OpenViking Dashboard 占位标识：外环 O + 内嵌 V。官方 logo 素材到位后替换本文件即可（fa-logo 与站点图标共用） -->
+  <defs>
+    <linearGradient id="ov-brand" x1="18" y1="12" x2="224" y2="232" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#7C3AED"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" rx="56" fill="url(#ov-brand)"/>
+  <circle cx="120" cy="118" r="66" stroke="#FFFFFF" stroke-width="16"/>
+  <path d="M92 92L120 142L148 92" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

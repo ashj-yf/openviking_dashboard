@@ -1,0 +1,22 @@
+{
+  "ovBrowseResources": {
+    "title": "Resources",
+    "personalSpaceTag": "Personal space view",
+    "addressPlaceholder": "viking:// path",
+    "addressLabel": "Current path",
+    "jumpAction": "Go",
+    "colName": "Name",
+    "colType": "Type",
+    "colSize": "Size",
+    "colUpdatedAt": "Updated",
+    "colActions": "Actions",
+    "typeDir": "Directory",
+    "typeFile": "File",
+    "previewAction": "Preview",
+    "downloadAction": "Download",
+    "previewTitle": "Preview: ",
+    "emptyEntries": "No entries",
+    "treeTruncated": "Too many nodes, truncated (has_more)",
+    "unnamedNode": "(unnamed)"
+  }
+}
