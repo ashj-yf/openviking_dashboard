@@ -75,13 +75,15 @@ def _assert_only_alembic_version_diff(diffs: list) -> None:
 
 
 def test_single_head_and_down_revision_is_previous_head() -> None:
-    """迁移链只有一条 head；OV 域两条迁移首尾相接、首条的 down_revision 是上游第二条迁移。"""
+    """迁移链只有一条 head；OV 域三条迁移首尾相接、首条的 down_revision 是上游第二条迁移。"""
     script = _script()
     heads = script.get_heads()
     assert len(heads) == 1, heads
     head = script.get_revision(heads[0])
     assert head.revision != _PREVIOUS_HEAD
-    assert head.down_revision == "ac480ef73985"  # M5 修复轮（DEC-058 name 放宽）接在首条 OV 迁移之后
+    assert head.down_revision == "b7c3e9f2a8d1"  # DEC-059 菜单收口迁移接在链尾
+    b7c3 = script.get_revision("b7c3e9f2a8d1")
+    assert b7c3.down_revision == "ac480ef73985"  # M5 修复轮（DEC-058 name 放宽）接在首条 OV 迁移之后
     ac480 = script.get_revision("ac480ef73985")
     assert ac480.down_revision == _PREVIOUS_HEAD
 

@@ -26,6 +26,7 @@ name: openviking_dashboard
 services:
   # ==================== PostgreSQL（FA 主库 + OV 向量库，分库） ====================
   postgres:
+    # 镜像走 DaoCloud 国内加速源（daa30f4 口径；裸名在这台部署目标机上拉不动 Docker Hub）
     image: docker.m.daocloud.io/pgvector/pgvector:pg16
     restart: unless-stopped
     environment:

@@ -31,9 +31,12 @@ def test_common_file_permissions_are_assignable() -> None:
 
 
 def test_detail_permissions_exist() -> None:
+    """detail 按钮权限点存在性。DEC-059：系统用户管理页下线，user:detail 随子树移除，
+    基座保留页的 detail 权限点仍须在种子中。"""
     permissions = _permissions()
     assert "module_system:log:detail" in permissions
-    assert "module_system:user:detail" in permissions
+    assert "module_system:user:detail" not in permissions
+    assert "module_system:menu:detail" in permissions
 
 
 def test_pruned_module_permissions_removed() -> None:
