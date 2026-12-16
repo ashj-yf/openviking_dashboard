@@ -52,6 +52,14 @@ def test_create_app_routes_retained_and_pruned() -> None:
         leaked = [p for p in paths if p.startswith(pruned_prefix)]
         assert not leaked, f"检测到已裁剪路由残留 ({pruned_prefix}): {leaked}"
 
+    # DEC-059 挂载层收口：dept 整体摘挂；UserRouter 匿名端点（register/forget）摘除
+    dept_leaked = [p for p in paths if "/dept" in p]
+    assert not dept_leaked, f"检测到已摘挂的部门路由残留: {dept_leaked}"
+    for stripped_path in ("/system/user/register", "/system/user/password/forget"):
+        assert stripped_path not in paths, f"匿名端点未摘除: {stripped_path}"
+    # 有用的用户端点仍在挂载（契约快照引用 /system/user/current/info）
+    assert "/system/user/current/info" in paths
+
 
 def test_initialize_models_exclude_pruned_task_nodes() -> None:
     """InitializeData.prepare_init_models 不包含已裁剪的 NodeModel / StorageNodeModel。"""
