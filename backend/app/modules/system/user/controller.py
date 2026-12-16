@@ -146,7 +146,10 @@ async def create_user_controller(
     result_dict: UserOutSchema = await fa_bridge.create_user(
         request, auth, db, data, ip=_client_ip(request), redis=redis
     )
-    return SuccessResponse(data=result_dict, msg="创建用户成功", status_code=status.HTTP_201_CREATED)
+    # 创建保持 HTTP 201：由路由装饰器声明；信封状态位与之一致（业务代码不显式传状态参数）
+    response = ResponseSchema[UserOutSchema](data=result_dict, msg="创建用户成功")
+    response.status_code = status.HTTP_201_CREATED
+    return response
 
 
 @UserRouter.put("/update/{id}", summary="修改用户", response_model=ResponseSchema[UserOutSchema])
