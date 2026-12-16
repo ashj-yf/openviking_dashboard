@@ -183,6 +183,17 @@ export interface UserInfo extends BaseType {
   position_names?: positionSelectorType["name"][];
   position_ids?: positionSelectorType["id"][];
   is_superuser?: boolean;
+  tenant_id?: number | null;
+  tenant_name?: string | null;
+  account_id?: string | null;
+  ov_user_id?: string | null;
+  ov_role?: string | null;
+  dashboard_role?: string;
+  ov_provisioned?: boolean;
+  has_ov_key?: boolean;
+  key_state?: "current" | "pending";
+  must_change_password?: boolean;
+  is_env_admin?: boolean;
 
   last_login?: string;
   created_by?: CommonType;
@@ -268,6 +279,10 @@ export interface UserForm extends BaseFormType {
   avatar?: string;
   status?: number;
   description?: string;
+  tenant_id?: number | null;
+  ov_role?: "team_admin" | "user";
+  ov_user_id?: string;
+  seed?: string;
 }
 
 export interface CurrentUserFormState {

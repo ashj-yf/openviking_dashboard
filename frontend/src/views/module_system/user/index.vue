@@ -1,9 +1,9 @@
 <!-- 用户管理：左部门树 + 右 Art 表格 -->
 <template>
   <div class="fa-full-height user-manage-page">
-    <FaWorkbench :side-width="260">
+    <FaWorkbench :side-width="260" :class="{ 'user-no-dept-side': !canQueryDept }">
       <template #side>
-        <FaSidePanel title="部门" class="user-dept-side">
+        <FaSidePanel v-if="canQueryDept" title="部门" class="user-dept-side">
           <FaDeptTree
             v-model="deptFilterId"
             class="dept-tree-inner"
@@ -42,8 +42,8 @@
                 <FaTableHeaderLeft
                   :remove-ids="selectedIds"
                   :perm-create="['module_system:user:create']"
-                  :perm-import="['module_system:user:import']"
-                  :perm-export="['module_system:user:export']"
+                  :perm-import="isPlatformAdmin ? ['module_system:user:import'] : undefined"
+                  :perm-export="isPlatformAdmin ? ['module_system:user:export'] : undefined"
                   :perm-delete="['module_system:user:delete']"
                   :perm-patch="['module_system:user:patch']"
                   :import-loading="uploadLoading"
@@ -105,7 +105,10 @@
                   <span class="col-span-2"
                     >{{ $t("common.dept") }}：{{ row.dept_name || "—" }}</span
                   >
-                  <span class="col-span-2 truncate">
+                  <span class="col-span-2 truncate">团队：{{ formatTeam(row) }}</span>
+                  <span class="col-span-2 truncate">OV 角色：{{ formatOvRole(row) }}</span>
+                  <span class="col-span-2 truncate">开通/密钥：{{ formatKeyState(row) }}</span>
+                  <span v-if="canQueryRole" class="col-span-2 truncate">
                     {{ $t("common.role") }}：{{ resolveLabels(row.role_ids, roleOptions) || "—" }}
                   </span>
                   <span
@@ -125,7 +128,7 @@
                     link
                     type="primary"
                     size="small"
-                    :disabled="row.is_superuser === true"
+                    :disabled="isUserActionDisabled(row, actorRole)"
                     @click="opCtx.onEdit(row.id!)"
                   >
                     {{ $t("common.edit") }}
@@ -134,16 +137,26 @@
                     link
                     type="primary"
                     size="small"
-                    :disabled="row.is_superuser === true"
+                    :disabled="isUserActionDisabled(row, actorRole)"
                     @click="opCtx.onResetPwd(row)"
                   >
                     {{ $t("common.resetPassword") }}
                   </ElButton>
                   <ElButton
+                    v-if="row.ov_user_id && checkPerm('ov:user:regenerate_key')"
+                    link
+                    type="primary"
+                    size="small"
+                    :disabled="isUserActionDisabled(row, actorRole)"
+                    @click="opCtx.onRegenerateKey(row)"
+                  >
+                    重签密钥
+                  </ElButton>
+                  <ElButton
                     link
                     type="danger"
                     size="small"
-                    :disabled="row.is_superuser === true"
+                    :disabled="isUserActionDisabled(row, actorRole)"
                     @click="opCtx.onDelete(row.id!, row.name ?? row.username ?? '')"
                   >
                     {{ $t("common.delete") }}
@@ -210,6 +223,9 @@
           <template #positions="{ row }">
             {{ resolveLabels((row as UserInfo).position_ids, positionOptions) }}
           </template>
+          <template #team="{ row }">{{ formatTeam(row as UserInfo) }}</template>
+          <template #ovRole="{ row }">{{ formatOvRole(row as UserInfo) }}</template>
+          <template #keyState="{ row }">{{ formatKeyState(row as UserInfo) }}</template>
         </FaDescriptions>
       </template>
       <template v-else>
@@ -228,6 +244,23 @@
           :show-submit="false"
           class="crud-dialog-art-form"
         >
+          <template #tenant_id>
+            <ElSelect
+              v-if="isPlatformAdmin && !editingProvisioned"
+              v-model="formData.tenant_id"
+              placeholder="暂不开通（不选择团队）"
+              clearable
+              filterable
+            >
+              <ElOption
+                v-for="item in tenantOptions"
+                :key="item.id"
+                :label="item.display_name || item.account_id"
+                :value="item.id"
+              />
+            </ElSelect>
+            <ElInput v-else :model-value="lockedTeamLabel" disabled />
+          </template>
           <template #dept_id>
             <ElTreeSelect
               v-model="formData.dept_id"
@@ -314,7 +347,17 @@ import {
 import PositionAPI from "@/api/module_system/position";
 import DeptAPI from "@/api/module_system/dept";
 import RoleAPI from "@/api/module_system/role";
+import OVUserAPI from "@/api/ov/user";
+import OVTenantAPI, { type OVTenantListItem } from "@/api/ov/tenant";
+import { checkPerm } from "@/utils/checkPerm";
 import { useUserStore } from "@stores";
+import {
+  buildUserPayload,
+  formatKeyState,
+  formatOvRole,
+  formatTeam,
+  isUserActionDisabled,
+} from "./userOvHelpers";
 import type { DescriptionsItem } from "@/components/display/fa-descriptions/index.vue";
 import type { SearchFormItem } from "@/components/forms/fa-search-bar/index.vue";
 import FaSearchBar from "@/components/forms/fa-search-bar/index.vue";
@@ -329,6 +372,18 @@ import FaDeptTree from "./components/FaDeptTree.vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 
 const userStore = useUserStore();
+
+const actorRole = computed<"admin" | "team_admin" | "user" | undefined>(
+  () => userStore.ovMe?.role as "admin" | "team_admin" | "user" | undefined
+);
+const isPlatformAdmin = computed(() => actorRole.value === "admin");
+const isTeamAdmin = computed(() => actorRole.value === "team_admin");
+const canQueryDept = computed(() => !isTeamAdmin.value && checkPerm("module_system:dept:query"));
+const canQueryRole = computed(() => !isTeamAdmin.value && checkPerm("module_system:role:query"));
+const canQueryPosition = computed(
+  () => !isTeamAdmin.value && checkPerm("module_system:position:query")
+);
+const canQueryTenant = computed(() => isPlatformAdmin.value && checkPerm("ov:tenant:query"));
 
 type UserSearchForm = {
   username?: string;
@@ -372,10 +427,11 @@ function buildUserRowActions(
     onResetPwd: (row: UserInfo) => void;
     onDetail: (id: number) => void;
     onEdit: (id: number) => void;
+    onRegenerateKey: (row: UserInfo) => void;
     onDelete: (id: number, name: string) => void;
   }
 ): TableOperationAction[] {
-  const sys = row.is_superuser === true;
+  const disabled = isUserActionDisabled(row, actorRole.value);
   const all: TableOperationAction[] = [
     {
       key: "resetPwd",
@@ -383,9 +439,9 @@ function buildUserRowActions(
       artType: "edit",
       icon: "ri:refresh-line",
       perm: "module_system:user:update",
-      disabled: sys,
+      disabled,
       run: () => {
-        if (sys) return;
+        if (disabled) return;
         ctx.onResetPwd(row);
       },
     },
@@ -401,24 +457,38 @@ function buildUserRowActions(
       label: "编辑",
       artType: "edit",
       perm: "module_system:user:update",
-      disabled: sys,
+      disabled,
       run: () => {
-        if (sys) return;
+        if (disabled) return;
         ctx.onEdit(row.id!);
       },
     },
-    {
-      key: "delete",
-      label: "删除",
-      artType: "delete",
-      perm: "module_system:user:delete",
-      disabled: sys,
-      run: () => {
-        if (sys) return;
-        ctx.onDelete(row.id!, row.name ?? row.username ?? "");
-      },
-    },
   ];
+  if (row.ov_user_id) {
+    all.push({
+      key: "regenerateKey",
+      label: "重签密钥",
+      artType: "edit",
+      icon: "ri:key-2-line",
+      perm: "ov:user:regenerate_key",
+      disabled,
+      run: () => {
+        if (disabled) return;
+        ctx.onRegenerateKey(row);
+      },
+    });
+  }
+  all.push({
+    key: "delete",
+    label: "删除",
+    artType: "delete",
+    perm: "module_system:user:delete",
+    disabled,
+    run: () => {
+      if (disabled) return;
+      ctx.onDelete(row.id!, row.name ?? row.username ?? "");
+    },
+  });
   return all;
 }
 
@@ -466,6 +536,9 @@ const drawerSize = computed(() => (appStore.device === DeviceEnum.DESKTOP ? "450
 const deptOptions = ref<OptionType[]>();
 const roleOptions = ref<Array<{ value: number; label: string; disabled?: boolean }>>();
 const positionOptions = ref<Array<{ value: number; label: string; disabled?: boolean }>>();
+const tenantOptions = ref<OVTenantListItem[]>([]);
+const editingProvisioned = ref(false);
+const editingTeamLabel = ref("");
 const { importVisible, exportVisible, openImport, openExport } = useImportExport();
 const detailFormData = ref<UserInfo>({});
 
@@ -487,38 +560,48 @@ function resolveLabels(
 }
 
 // 用户详情描述项配置 —— 数据驱动 + 关键字段用具名插槽覆盖
-const userDetailItems: DescriptionsItem[] = [
-  { label: "编号", prop: "id" },
-  { label: "头像", prop: "avatar", slot: "avatar" }, // 自定义插槽渲染
-  { label: "账号", prop: "username" },
-  { label: "用户名", prop: "name" },
-  { label: "性别", prop: "gender", slot: "gender" }, // 三种状态 Tag
-  { label: "部门", prop: "dept_name" },
-  { label: "角色", prop: "roles", slot: "roles" }, // 数组 join 渲染
-  { label: "岗位", prop: "positions", slot: "positions" }, // 数组 join 渲染
-  { label: "邮箱", prop: "email" },
-  { label: "手机号", prop: "mobile" },
-  {
-    label: "是否超管",
-    prop: "is_superuser",
-    tag: {
-      map: { true: { type: "success", text: "是" }, false: { type: "info", text: "否" } },
+const userDetailItems = computed<DescriptionsItem[]>(() => {
+  const items: DescriptionsItem[] = [
+    { label: "编号", prop: "id" },
+    { label: "头像", prop: "avatar", slot: "avatar" }, // 自定义插槽渲染
+    { label: "账号", prop: "username" },
+    { label: "用户名", prop: "name" },
+    { label: "性别", prop: "gender", slot: "gender" }, // 三种状态 Tag
+    { label: "部门", prop: "dept_name" },
+    { label: "团队", prop: "tenant_name", slot: "team" },
+    { label: "OV 角色", prop: "ov_role", slot: "ovRole" },
+    { label: "开通/密钥", prop: "key_state", slot: "keyState" },
+    ...((canQueryRole.value
+      ? [{ label: "角色", prop: "roles", slot: "roles" }]
+      : []) as DescriptionsItem[]), // 数组 join 渲染
+    ...((canQueryPosition.value
+      ? [{ label: "岗位", prop: "positions", slot: "positions" }]
+      : []) as DescriptionsItem[]), // 数组 join 渲染
+    { label: "邮箱", prop: "email" },
+    { label: "手机号", prop: "mobile" },
+    {
+      label: "是否超管",
+      prop: "is_superuser",
+      tag: {
+        map: { true: { type: "success", text: "是" }, false: { type: "info", text: "否" } },
+      },
     },
-  },
-  {
-    label: "状态",
-    prop: "status",
-    tag: {
-      map: { 0: { type: "success", text: "启用" }, 1: { type: "danger", text: "停用" } },
+    {
+      label: "状态",
+      prop: "status",
+      tag: {
+        map: { 0: { type: "success", text: "启用" }, 1: { type: "danger", text: "停用" } },
+      },
     },
-  },
-  { label: "上次登录时间", prop: "last_login" },
-  { label: "创建人", prop: "created_by.name" },
-  { label: "更新人", prop: "updated_by.name" },
-  { label: "创建时间", prop: "created_time" },
-  { label: "更新时间", prop: "updated_time" },
-  { label: "描述", prop: "description", span: 4 },
-];
+    { label: "上次登录时间", prop: "last_login" },
+    { label: "创建人", prop: "created_by.name" },
+    { label: "更新人", prop: "updated_by.name" },
+    { label: "创建时间", prop: "created_time" },
+    { label: "更新时间", prop: "updated_time" },
+    { label: "描述", prop: "description", span: 4 },
+  ];
+  return items;
+});
 
 // 用户新增/编辑表单配置 —— 三个复杂字段（部门树、角色多选、岗位多选）用插槽渲染
 const userDialogFormItems = computed<FormItem[]>(() => [
@@ -558,13 +641,68 @@ const userDialogFormItems = computed<FormItem[]>(() => [
     type: "input",
     props: { placeholder: "请输入邮箱", maxlength: 50 },
   },
-  { key: "dept_id", span: 12, label: "部门", type: "input" /* 实际渲染由 #dept_id 插槽接管 */ },
-  { key: "role_ids", span: 12, label: "角色", type: "input" /* 实际渲染由 #role_ids 插槽接管 */ },
+  {
+    key: "tenant_id",
+    span: 12,
+    label: "团队",
+    type: "input" /* 实际渲染由 #tenant_id 插槽接管 */,
+  },
+  {
+    key: "dept_id",
+    span: 12,
+    label: "部门",
+    type: "input" /* 实际渲染由 #dept_id 插槽接管 */,
+    hidden: !canQueryDept.value,
+  },
+  {
+    key: "role_ids",
+    span: 12,
+    label: "角色",
+    type: "input" /* 实际渲染由 #role_ids 插槽接管 */,
+    hidden: !canQueryRole.value,
+  },
   {
     key: "position_ids",
     span: 12,
     label: "岗位",
     type: "input" /* 实际渲染由 #position_ids 插槽接管 */,
+    hidden: !canQueryPosition.value,
+  },
+  {
+    key: "ov_role",
+    span: 12,
+    label: "OV 角色",
+    type: "select",
+    hidden: !isPlatformAdmin.value,
+    props: {
+      placeholder: "请选择 OV 角色",
+      disabled: !hasTeam.value,
+      options: [
+        { label: "普通用户", value: "user" },
+        { label: "团队管理员", value: "team_admin" },
+      ],
+    },
+  },
+  {
+    key: "ov_user_id",
+    span: 12,
+    label: "OV 用户ID",
+    type: "input",
+    hidden: !isPlatformAdmin.value || !hasTeam.value || editingProvisioned.value,
+    props: { placeholder: "可选，留空由系统生成", maxlength: 64 },
+  },
+  {
+    key: "seed",
+    span: 12,
+    label: "Key Seed",
+    type: "input",
+    hidden: !isPlatformAdmin.value || !hasTeam.value || editingProvisioned.value,
+    props: {
+      placeholder: "可选，留空随机生成",
+      maxlength: 256,
+      type: "password",
+      autocomplete: "off",
+    },
   },
   {
     key: "password",
@@ -574,7 +712,13 @@ const userDialogFormItems = computed<FormItem[]>(() => [
     hidden: !!formData.value.id,
     props: { placeholder: "请输入密码", type: "password", showPassword: true, clearable: true },
   },
-  { key: "is_superuser", span: 12, label: "是否超管", type: "switch" },
+  {
+    key: "is_superuser",
+    span: 12,
+    label: "是否超管",
+    type: "switch",
+    hidden: !isPlatformAdmin.value,
+  },
   {
     key: "status",
     span: 12,
@@ -654,7 +798,17 @@ const faTableRef = ref<{ elTableRef?: { clearSelection: () => void } } | null>(n
 const { selectedRows, selectedIds, batchDeleting, onTableSelectionChange } =
   useTableSelection<UserInfo>();
 
+function extractErrorMessage(error: unknown, fallback: string): string {
+  const data = (error as { data?: unknown } | null)?.data as { msg?: unknown } | undefined;
+  if (data && typeof data.msg === "string" && data.msg) return data.msg;
+  const msg = (error as { msg?: unknown } | null)?.msg;
+  if (typeof msg === "string" && msg) return msg;
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
 async function handleResetPassword(row: UserInfo) {
+  if (isUserActionDisabled(row, actorRole.value)) return;
   try {
     const { value } = await ElMessageBox.prompt(
       `请输入用户【${row.username ?? ""}】的新密码`,
@@ -674,6 +828,26 @@ async function handleResetPassword(row: UserInfo) {
     await UserAPI.resetUserPassword(row.id!, { password: value });
   } catch {
     // 用户取消
+  }
+}
+
+async function handleRegenerateKey(row: UserInfo) {
+  if (isUserActionDisabled(row, actorRole.value) || !row.ov_user_id || row.id == null) return;
+  try {
+    await ElMessageBox.confirm(
+      `确认为用户「${row.name ?? row.username ?? row.id}」重签密钥吗？旧密钥将立即失效。`,
+      "重签密钥",
+      { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning", draggable: true }
+    );
+  } catch {
+    return;
+  }
+  try {
+    await OVUserAPI.regenerateKey(row.id);
+    ElMessage.success("密钥已重新签发");
+    await refreshData();
+  } catch (error: unknown) {
+    ElMessage.error(extractErrorMessage(error, "重签密钥失败"));
   }
 }
 
@@ -697,6 +871,7 @@ const opCtx = {
   onResetPwd: handleResetPassword,
   onDetail: (id: number) => void handleOpenDialog("detail", id),
   onEdit: (id: number) => void handleOpenDialog("update", id),
+  onRegenerateKey: (row: UserInfo) => void handleRegenerateKey(row),
   onDelete: deleteUserRow,
 };
 
@@ -758,6 +933,25 @@ const {
         label: "部门",
         minWidth: 100,
         formatter: (row: UserInfo) => row.dept_name ?? "—",
+      },
+      {
+        prop: "tenant_name",
+        label: "团队",
+        minWidth: 120,
+        showOverflowTooltip: true,
+        formatter: (row: UserInfo) => formatTeam(row),
+      },
+      {
+        prop: "ov_role",
+        label: "OV 角色",
+        width: 110,
+        formatter: (row: UserInfo) => formatOvRole(row),
+      },
+      {
+        prop: "key_state",
+        label: "开通/密钥",
+        width: 130,
+        formatter: (row: UserInfo) => formatKeyState(row),
       },
       {
         prop: "gender",
@@ -853,7 +1047,32 @@ const formData = ref<UserForm>({
   is_superuser: false,
   status: 0,
   description: undefined,
+  tenant_id: null,
+  ov_role: "user",
+  ov_user_id: undefined,
+  seed: undefined,
 });
+
+const hasTeam = computed(() => {
+  const value = formData.value.tenant_id;
+  return value !== null && value !== undefined && (value as unknown) !== "";
+});
+
+const lockedTeamLabel = computed(() => {
+  if (isPlatformAdmin.value && editingProvisioned.value) return editingTeamLabel.value || "—";
+  return userStore.ovMe?.account_id ?? "—";
+});
+
+watch(
+  () => formData.value.tenant_id,
+  (value) => {
+    if (value === null || value === undefined || (value as unknown) === "") {
+      formData.value.ov_role = "user";
+      formData.value.ov_user_id = undefined;
+      formData.value.seed = undefined;
+    }
+  }
+);
 
 const { dialogVisible } = useCrudDialog();
 
@@ -910,6 +1129,10 @@ const initialFormData: UserForm = {
   is_superuser: false,
   status: 0,
   description: undefined,
+  tenant_id: null,
+  ov_role: "user",
+  ov_user_id: undefined,
+  seed: undefined,
 };
 
 async function handleSearchBarSearch(params: UserSearchForm) {
@@ -956,7 +1179,62 @@ async function resetForm() {
     dataFormRef.value.resetFields();
     dataFormRef.value.clearValidate();
   }
-  Object.assign(formData.value, initialFormData);
+  formData.value = { ...initialFormData };
+  editingProvisioned.value = false;
+  editingTeamLabel.value = "";
+  tenantOptions.value = [];
+}
+
+async function loadDeptOptions() {
+  if (!canQueryDept.value) {
+    deptOptions.value = undefined;
+    return;
+  }
+  try {
+    const response = await DeptAPI.listDept({});
+    deptOptions.value = formatTree(response.data.data);
+  } catch {
+    deptOptions.value = undefined;
+  }
+}
+
+async function loadRoleOptions() {
+  if (!canQueryRole.value) {
+    roleOptions.value = undefined;
+    return;
+  }
+  try {
+    const response = await RoleAPI.getRoleOptions();
+    roleOptions.value = (response.data.data ?? []) as typeof roleOptions.value;
+  } catch {
+    roleOptions.value = undefined;
+  }
+}
+
+async function loadPositionOptions() {
+  if (!canQueryPosition.value) {
+    positionOptions.value = undefined;
+    return;
+  }
+  try {
+    const response = await PositionAPI.getPositionOptions();
+    positionOptions.value = (response.data.data ?? []) as typeof positionOptions.value;
+  } catch {
+    positionOptions.value = undefined;
+  }
+}
+
+async function loadTenantOptions() {
+  if (!isPlatformAdmin.value || !canQueryTenant.value || editingProvisioned.value) {
+    tenantOptions.value = [];
+    return;
+  }
+  try {
+    const response = await OVTenantAPI.list();
+    tenantOptions.value = response.data.data ?? [];
+  } catch {
+    tenantOptions.value = [];
+  }
 }
 
 async function handleCloseDialog() {
@@ -975,21 +1253,49 @@ async function handleAdd() {
 
 async function handleOpenDialog(type: "create" | "update" | "detail", id?: number) {
   dialogVisible.type = type;
+  editingProvisioned.value = false;
+  editingTeamLabel.value = "";
   if (id) {
     const response = await UserAPI.detailUser(id);
+    const detail = response.data.data ?? {};
     if (type === "detail") {
       dialogVisible.title = "用户详情";
-      Object.assign(detailFormData.value, response.data.data ?? {});
+      detailFormData.value = { ...detail };
     } else if (type === "update") {
       dialogVisible.title = "修改用户";
-      Object.assign(formData.value, response.data.data);
-      formData.value.role_ids = (response.data.data.role_ids ?? []) as number[];
-      formData.value.position_ids = (response.data.data.position_ids ?? []) as number[];
+      editingProvisioned.value = detail.ov_provisioned === true;
+      editingTeamLabel.value = detail.tenant_name || detail.account_id || "";
+      formData.value = {
+        ...initialFormData,
+        id: detail.id,
+        username: detail.username,
+        name: detail.name,
+        dept_id: detail.dept_id,
+        dept_name: detail.dept_name,
+        role_ids: (detail.role_ids ?? []) as number[],
+        role_names: detail.role_names as string[] | undefined,
+        position_ids: (detail.position_ids ?? []) as number[],
+        position_names: detail.position_names as string[] | undefined,
+        password: undefined,
+        gender: detail.gender,
+        email: detail.email,
+        mobile: detail.mobile,
+        is_superuser: detail.is_superuser ?? false,
+        status: detail.status ?? 0,
+        description: detail.description,
+        tenant_id: detail.tenant_id ?? null,
+        ov_role:
+          detail.ov_role === "admin" || detail.ov_role === "team_admin" ? "team_admin" : "user",
+        ov_user_id: detail.ov_user_id ?? undefined,
+        seed: undefined,
+      };
+      (formData.value as UserForm & { ov_provisioned?: boolean }).ov_provisioned =
+        detail.ov_provisioned === true;
     }
   } else {
     dialogVisible.title = "新增用户";
-    Object.assign(formData.value, initialFormData);
-    formData.value.id = undefined;
+    formData.value = { ...initialFormData };
+    (formData.value as UserForm & { ov_provisioned?: boolean }).ov_provisioned = false;
     userFormRenderKey.value += 1;
   }
   dialogVisible.visible = true;
@@ -998,15 +1304,16 @@ async function handleOpenDialog(type: "create" | "update" | "detail", id?: numbe
     dataFormRef.value.clearValidate();
   }
 
-  const deptResponse = await DeptAPI.listDept({});
-  deptOptions.value = formatTree(deptResponse.data.data);
-
-  const [roleRes, positionRes] = await Promise.all([
-    RoleAPI.getRoleOptions(),
-    PositionAPI.getPositionOptions(),
+  if (type === "detail") {
+    await Promise.all([loadRoleOptions(), loadPositionOptions()]);
+    return;
+  }
+  await Promise.all([
+    loadDeptOptions(),
+    loadRoleOptions(),
+    loadPositionOptions(),
+    loadTenantOptions(),
   ]);
-  roleOptions.value = (roleRes.data.data ?? []) as typeof roleOptions.value;
-  positionOptions.value = (positionRes.data.data ?? []) as typeof positionOptions.value;
 }
 
 async function handleSubmit() {
@@ -1016,12 +1323,13 @@ async function handleSubmit() {
   if (!valid) return;
   submitLoading.value = true;
   const id = formData.value.id;
+  const payload = buildUserPayload(formData.value, actorRole.value);
   try {
     if (id) {
-      await UserAPI.updateUser(id, formData.value);
+      await UserAPI.updateUser(id, payload);
       await refreshUpdate();
     } else {
-      await UserAPI.createUser(formData.value);
+      await UserAPI.createUser(payload);
       await refreshCreate();
     }
     dialogVisible.visible = false;
@@ -1091,6 +1399,11 @@ async function handleMoreClick(value: "enable" | "disable") {
   box-sizing: border-box;
   height: 100%;
   padding: 12px 16px;
+}
+
+/* 无部门查询权限（含 team_admin）：隐藏左侧栏，避免空白占位 */
+.user-no-dept-side :deep(.fa-workbench__side) {
+  display: none;
 }
 
 /* 窄屏：隐藏部门栏，把宽度让给用户表格 */
