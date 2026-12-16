@@ -378,12 +378,15 @@ async def _sync_position_ids(db: AsyncSession, user_id: int, position_ids: list[
     await db.flush()
 
 
-def _prevalidate_password(password: str) -> None:
-    """桥接层的口令前置校验（与 OV ``reset_password`` / 请求模型同约束，确保返回 400 而非 422/500）。"""
+def _prevalidate_password(password: str, *, label: str = "新密码") -> None:
+    """桥接层的口令前置校验（与 OV 用户请求模型同约束，确保返回 400 中文错误而非 422/500）。
+
+    错误文案绝不拼接口令原值——任何 ``ValidationError`` / 异常文本都不得回显明文密码。
+    """
     if not password or not password.strip():
-        raise CustomException(msg="密码不能为空", code=RET.BAD_REQUEST.code)
+        raise CustomException(msg=f"{label}不能为空", code=RET.BAD_REQUEST.code)
     if len(password) < 8 or len(password) > 128:
-        raise CustomException(msg="新密码长度需在 8-128 位之间", code=RET.BAD_REQUEST.code)
+        raise CustomException(msg=f"{label}长度需在 8-128 位之间", code=RET.BAD_REQUEST.code)
     weakness = PwdUtil.check_password_strength(password)
     if weakness is not None:
         raise CustomException(msg=weakness, code=RET.BAD_REQUEST.code)
@@ -413,9 +416,17 @@ async def create_user(
         raise CustomException(msg="密码不能为空", code=RET.BAD_REQUEST.code)
     if is_env_admin(data.username):
         raise CustomException(msg="该用户名为环境配置的超管账号，不可重复创建", code=RET.BAD_REQUEST.code)
+    # FA schema 允许 6 位密码（PASSWORD_MIN_LENGTH），OV 请求模型要求 8-128：
+    # 必须在构造 OVUserCreateRequest 之前前置校验并返回 400 中文错误，
+    # 避免 pydantic ValidationError 文本带入 input_value 明文密码。
+    _prevalidate_password(data.password, label="密码")
 
     await _check_create_unique(db, data)
     await _validate_dept_id(db, data.dept_id)
+    if actor_role == "team_admin" and "role_ids" in data.model_fields_set:
+        _, requested_custom = await _partition_role_ids(db, data.role_ids or [])
+        if requested_custom:
+            raise CustomException(msg=_TEAM_ADMIN_FORBIDDEN_CHANGE_MSG, code=RET.FORBIDDEN.code)
     managed_ids, custom_role_ids = await _resolve_custom_role_ids(db, data.role_ids)
     position_ids = await _resolve_position_ids(db, data.position_ids)
 

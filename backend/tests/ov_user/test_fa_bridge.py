@@ -168,6 +168,44 @@ async def test_fa_create_without_tenant_is_local_unprovisioned(
     assert profile.tenant_id is None and profile.ov_user_id is None and profile.ov_user_key_encrypted is None
 
 
+@pytest.mark.parametrize("short_password", ["Abc12!", "Abc123!"])
+async def test_fa_create_short_strong_password_400_no_secret_leak(
+    test_client: TestClient,
+    db: AsyncSession,
+    auth_headers: dict[str, str],
+    ov_calls,
+    short_password: str,
+) -> None:  # noqa: ANN001
+    """FA schema 允许 6-7 位强密码，但 OV 请求模型要求 8-128：必须 400 中文错误且不回显明文。"""
+    from app.core.logger import logger
+
+    captured: list[str] = []
+    sink_id = logger.add(lambda message: captured.append(str(message)), level="DEBUG")
+    try:
+        resp = test_client.post(
+            "/system/user/create",
+            json={"username": _u("short"), "password": short_password},
+            headers=auth_headers,
+        )
+    finally:
+        logger.remove(sink_id)
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["msg"] == "密码长度需在 8-128 位之间"
+    assert short_password not in resp.text
+    assert all(short_password not in line for line in captured)
+    assert ov_calls["calls"] == []
+
+    await db.rollback()
+    audit_rows = (await db.scalars(select(AuditLog))).all()
+    assert all(short_password not in (row.detail_json or "") for row in audit_rows)
+    op_rows = (
+        await db.scalars(select(OperationLogModel).where(OperationLogModel.request_path.like("/system/user/%")))
+    ).all()
+    assert all(
+        short_password not in ((row.request_payload or "") + (row.response_json or "")) for row in op_rows
+    )
+
+
 # ---------------------------------------------------------------------------
 # 3. team_admin 建用户：强制本团队且只能普通成员
 # ---------------------------------------------------------------------------
@@ -221,6 +259,33 @@ async def test_fa_create_team_admin_scoped_forced_user(
     assert name in names
     assert other_name not in names
     assert all(item["tenant_id"] == tenant_a.id for item in listed.json()["data"]["items"])
+
+
+async def test_fa_create_team_admin_cannot_assign_custom_role(
+    test_client: TestClient,
+    db: AsyncSession,
+    make_tenant,
+    make_user,
+    login_headers,
+    ov_calls,
+) -> None:  # noqa: ANN001
+    """team_admin 建成员时不得通过 role_ids 授予任何非受管角色（403，零 OV 调用）。"""
+    tenant = await make_tenant()
+    _, _ta, headers = await _make_team_admin(db, make_user, make_tenant, login_headers, tenant=tenant)
+    custom_role_id = await _ensure_role(db, "ADMIN", "管理员")
+
+    denied = test_client.post(
+        "/system/user/create",
+        json={
+            "username": _u("rolebad"),
+            "password": "Member#12345",
+            "role_ids": [custom_role_id],
+        },
+        headers=headers,
+    )
+    assert denied.status_code == 403
+    assert denied.json()["msg"] == "团队管理员不能变更角色或团队"
+    assert ov_calls["calls"] == []
 
 
 # ---------------------------------------------------------------------------
