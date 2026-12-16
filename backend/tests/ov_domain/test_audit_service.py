@@ -86,7 +86,7 @@ async def test_record_audit_explicit_tenant_id_wins(db, make_user, make_tenant) 
 
 
 async def test_record_audit_drops_sensitive_detail_keys(db) -> None:
-    """detail 中键名属于敏感清单（SENSITIVE_KEYS，21 键）的值一律丢弃，嵌套同样生效。"""
+    """detail 中键名属于敏感清单（SENSITIVE_KEYS，22 键，含 seed）的值一律丢弃，嵌套同样生效。"""
     action = _action()
     await record_audit(
         db,
@@ -94,6 +94,7 @@ async def test_record_audit_drops_sensitive_detail_keys(db) -> None:
         detail={
             "admin_password": "Boss#12345",
             "key": "ak-plain-key",
+            "seed": "seed-value-leak",
             "display_name": "甲团队",
             "nested": {"ov_user_key": "leak-me", "keep": "fine"},
             "list": [{"password": "nope", "ok": 1}],
@@ -106,7 +107,13 @@ async def test_record_audit_drops_sensitive_detail_keys(db) -> None:
         "list": [{"ok": 1}],
     }
     blob = row.detail_json or ""
-    assert "Boss#12345" not in blob and "ak-plain-key" not in blob and "leak-me" not in blob and "nope" not in blob
+    assert (
+        "Boss#12345" not in blob
+        and "ak-plain-key" not in blob
+        and "seed-value-leak" not in blob
+        and "leak-me" not in blob
+        and "nope" not in blob
+    )
 
 
 async def test_record_audit_does_not_commit(db, make_user) -> None:

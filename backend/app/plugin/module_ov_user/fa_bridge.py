@@ -427,6 +427,9 @@ async def create_user(
         _, requested_custom = await _partition_role_ids(db, data.role_ids or [])
         if requested_custom:
             raise CustomException(msg=_TEAM_ADMIN_FORBIDDEN_CHANGE_MSG, code=RET.FORBIDDEN.code)
+    if actor_role == "team_admin" and data.position_ids:
+        # 与编辑路径一致：team_admin 不得为新成员指定岗位（创建即赋岗等同越权变更）。
+        raise CustomException(msg=_TEAM_ADMIN_FORBIDDEN_CHANGE_MSG, code=RET.FORBIDDEN.code)
     managed_ids, custom_role_ids = await _resolve_custom_role_ids(db, data.role_ids)
     position_ids = await _resolve_position_ids(db, data.position_ids)
 
@@ -504,6 +507,17 @@ async def _team_admin_changing_privileged(
             (await db.scalars(select(UserRolesModel.role_id).where(UserRolesModel.user_id == target.user.id))).all()
         )
         if set(requested_custom) != (existing - managed_ids):
+            return True
+    if "position_ids" in fields_set:
+        requested = {int(pid) for pid in (data.position_ids or [])}
+        existing_positions = set(
+            (
+                await db.scalars(
+                    select(UserPositionsModel.position_id).where(UserPositionsModel.user_id == target.user.id)
+                )
+            ).all()
+        )
+        if requested != existing_positions:
             return True
     return False
 

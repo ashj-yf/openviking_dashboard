@@ -1,7 +1,7 @@
 """M3b.1 操作日志脱敏（C3 / DEC-009 / DEC-019）。
 
 覆盖：
-- 敏感键集合扩展为 21 个，新增 6 个键在嵌套与大小写变体下都被脱敏；
+- 敏感键集合扩展为 22 个（含 D-02 补充的 seed），新增键在嵌套与大小写变体下都被脱敏；
 - FA 内置 logout / token/refresh 的裸字符串令牌请求体不落明文（带与不带 /api/v1 前缀）；
 - JWT 形态的裸字符串请求体在任意路径下都被脱敏；
 - NoResponseBodyOperationLogRoute 的 response_json 恒为 "{}"，请求体照常脱敏；
@@ -25,7 +25,15 @@ from app.core.logger import logger
 from app.core.router_class import NoResponseBodyOperationLogRoute, OperationLogRoute, _redact_sensitive
 from app.modules.system.log.model import OperationLogModel
 
-NEW_SENSITIVE_KEYS = ("key", "ov_user_key", "ov_user_key_encrypted", "bind_password", "admin_password", "bind_token")
+NEW_SENSITIVE_KEYS = (
+    "key",
+    "ov_user_key",
+    "ov_user_key_encrypted",
+    "bind_password",
+    "admin_password",
+    "bind_token",
+    "seed",
+)
 UPSTREAM_SENSITIVE_KEYS = (
     "password",
     "passwd",
@@ -165,12 +173,12 @@ def _latest_operation_log(client: TestClient, method: str, path_suffix: str) -> 
 # ---------------------------------------------------------------------------
 
 
-def test_sensitive_keys_is_a_21_key_constant_shared_with_router_class() -> None:
+def test_sensitive_keys_is_a_22_key_constant_shared_with_router_class() -> None:
     """键集合本体在 app.core.sensitive_keys，router_class._SENSITIVE_KEYS 指向同一对象。"""
     import app.core.router_class as router_class
     from app.core.sensitive_keys import SENSITIVE_KEYS
 
-    assert len(SENSITIVE_KEYS) == 21
+    assert len(SENSITIVE_KEYS) == 22
     assert set(UPSTREAM_SENSITIVE_KEYS) <= SENSITIVE_KEYS
     assert set(NEW_SENSITIVE_KEYS) <= SENSITIVE_KEYS
     assert router_class._SENSITIVE_KEYS is SENSITIVE_KEYS

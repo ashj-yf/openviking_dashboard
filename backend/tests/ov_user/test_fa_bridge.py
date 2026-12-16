@@ -5,6 +5,7 @@
 ``set_test_transport`` 缝注入 MockTransport，绝不访问真实网络。
 """
 
+import json
 import uuid
 
 import pytest
@@ -15,8 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import CustomException
 from app.modules.system.log.model import OperationLogModel
 from app.modules.system.menu.model import MenuModel
+from app.modules.system.position.model import PositionModel
 from app.modules.system.role.model import RoleMenusModel, RoleModel
-from app.modules.system.user.model import UserModel, UserRolesModel
+from app.modules.system.user.model import UserModel, UserPositionsModel, UserRolesModel
 from app.plugin.module_ov_audit.model import AuditLog
 from app.plugin.module_ov_user.model import KeyRecord, OVUserProfile
 from app.utils.password_util import PwdUtil
@@ -42,6 +44,14 @@ async def _ensure_role(db: AsyncSession, code: str, name: str) -> int:
         row = RoleModel(name=name, code=code, order=90, status=0, data_scope=1)
         db.add(row)
         await db.flush()
+    await db.commit()
+    return row.id
+
+
+async def _ensure_position(db: AsyncSession) -> int:
+    row = PositionModel(name=_u("岗位"), code=_u("pos"), order=90, status=0)
+    db.add(row)
+    await db.flush()
     await db.commit()
     return row.id
 
@@ -288,6 +298,33 @@ async def test_fa_create_team_admin_cannot_assign_custom_role(
     assert ov_calls["calls"] == []
 
 
+async def test_fa_create_team_admin_cannot_assign_position(
+    test_client: TestClient,
+    db: AsyncSession,
+    make_tenant,
+    make_user,
+    login_headers,
+    ov_calls,
+) -> None:  # noqa: ANN001
+    """team_admin 建成员时不得指定岗位（403，零 OV 调用），与编辑路径约束一致。"""
+    tenant = await make_tenant()
+    _, _ta, headers = await _make_team_admin(db, make_user, make_tenant, login_headers, tenant=tenant)
+    position_id = await _ensure_position(db)
+
+    denied = test_client.post(
+        "/system/user/create",
+        json={
+            "username": _u("posbad"),
+            "password": "Member#12345",
+            "position_ids": [position_id],
+        },
+        headers=headers,
+    )
+    assert denied.status_code == 403
+    assert denied.json()["msg"] == "团队管理员不能变更角色或团队"
+    assert ov_calls["calls"] == []
+
+
 # ---------------------------------------------------------------------------
 # 4. team_admin 跨团队 / team_admin 席位目标：全端点 403 且零 OV 调用
 # ---------------------------------------------------------------------------
@@ -431,6 +468,75 @@ async def test_fa_update_role_and_provision_and_team_change_rejected(
     paths = [c["path"] for c in ov_calls["calls"][calls_before:]]
     assert any(p.endswith("/users") for p in paths)
     assert any(p.endswith(f"/users/{ov_uid}/key") for p in paths)
+
+
+@pytest.mark.parametrize(
+    "field", ["tenant_id", "ov_role", "ov_user_id", "seed", "role_ids", "position_ids"]
+)
+async def test_fa_update_team_admin_forbidden_fields_403_zero_ov(
+    test_client: TestClient,
+    db: AsyncSession,
+    make_tenant,
+    make_user,
+    login_headers,
+    ov_calls,
+    field: str,
+) -> None:  # noqa: ANN001
+    """team_admin 编辑本团队普通成员时，任何特权字段变更都 403 且零 OV 调用。"""
+    tenant_a = await make_tenant()
+    tenant_b = await make_tenant()
+    _, _ta, headers = await _make_team_admin(db, make_user, make_tenant, login_headers, tenant=tenant_a)
+    target_name = _u("member")
+    target = await make_user(target_name, STRONG, tenant=tenant_a, ov_user_id=target_name, ov_role="user")
+
+    if field == "role_ids":
+        custom_role_id = await _ensure_role(db, f"ADMIN_{uuid.uuid4().hex[:6]}", "管理员")
+        payload: dict = {"role_ids": [custom_role_id]}
+    elif field == "position_ids":
+        position_id = await _ensure_position(db)
+        payload = {"position_ids": [position_id]}
+    else:
+        payload = {
+            "tenant_id": {"tenant_id": tenant_b.id},
+            "ov_role": {"ov_role": "team_admin"},
+            "ov_user_id": {"ov_user_id": f"{target_name}-other"},
+            "seed": {"seed": "team-admin-seed"},
+        }[field]
+
+    resp = test_client.put(f"/system/user/update/{target.id}", json=payload, headers=headers)
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["msg"] == "团队管理员不能变更角色或团队"
+    assert ov_calls["calls"] == []
+
+
+async def test_fa_update_team_admin_base_fields_allowed(
+    test_client: TestClient,
+    db: AsyncSession,
+    make_tenant,
+    make_user,
+    login_headers,
+    ov_calls,
+) -> None:  # noqa: ANN001
+    """正向对照：team_admin 编辑本团队普通成员基础字段（含未变更岗位集合）成功且零 OV 调用。"""
+    tenant = await make_tenant()
+    _, _ta, headers = await _make_team_admin(db, make_user, make_tenant, login_headers, tenant=tenant)
+    target_name = _u("member")
+    target = await make_user(target_name, STRONG, tenant=tenant, ov_user_id=target_name, ov_role="user")
+    position_id = await _ensure_position(db)
+    db.add(UserPositionsModel(user_id=target.id, position_id=position_id))
+    await db.commit()
+
+    resp = test_client.put(
+        f"/system/user/update/{target.id}",
+        json={"name": "新名字", "email": "member@example.com", "position_ids": [position_id]},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert data["name"] == "新名字"
+    assert data["email"] == "member@example.com"
+    assert data["position_ids"] == [position_id]
+    assert ov_calls["calls"] == []
 
 
 # ---------------------------------------------------------------------------
@@ -614,14 +720,16 @@ async def test_fa_bridge_audit_no_secret(
     password = "Create#Pass1"
     new_password = "Reset#Pass2"
     plain_key = "bridge-secret-key-123456"
+    seed = "bridge-seed-secret-987654"
     ov_calls["responses"].extend([(200, {"user_id": name}), (200, {"key": plain_key})])
 
     created = test_client.post(
         "/system/user/create",
-        json={"username": name, "password": password, "tenant_id": tenant.id},
+        json={"username": name, "password": password, "tenant_id": tenant.id, "seed": seed},
         headers=auth_headers,
     )
     assert created.status_code == 201, created.text
+    assert seed not in created.text
     user_id = created.json()["data"]["id"]
     reset = test_client.put(
         f"/system/user/password/reset/{user_id}",
@@ -633,13 +741,16 @@ async def test_fa_bridge_audit_no_secret(
     await db.rollback()
     audit_rows = (await db.scalars(select(AuditLog))).all()
     audit_blob = "\n".join((row.detail_json or "") + (row.target_id or "") for row in audit_rows)
-    for secret in (password, new_password, plain_key):
+    for secret in (password, new_password, plain_key, seed):
         assert secret not in audit_blob
 
     op_rows = (
         await db.scalars(select(OperationLogModel).where(OperationLogModel.request_path.like("/system/user/%")))
     ).all()
     op_blob = "\n".join((row.request_payload or "") + (row.response_json or "") for row in op_rows)
-    for secret in (password, new_password, plain_key):
+    for secret in (password, new_password, plain_key, seed):
         assert secret not in op_blob
     assert "******" in op_blob
+    seed_payloads = [json.loads(row.request_payload) for row in op_rows if '"seed"' in (row.request_payload or "")]
+    assert seed_payloads, "创建请求的操作日志应记录 seed 字段（脱敏后）"
+    assert all(item["body"]["seed"] == "******" for item in seed_payloads)

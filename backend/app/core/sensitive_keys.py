@@ -28,5 +28,7 @@ SENSITIVE_KEYS: frozenset[str] = frozenset(
         "bind_password",
         "admin_password",
         "bind_token",
+        # OV key 派生 seed（FA 用户创建/开通/编辑请求体，D-02）
+        "seed",
     }
 )
