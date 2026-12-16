@@ -1,12 +1,13 @@
 # OpenViking Dashboard - Backend
 
-> **基线说明**：本目录由 FastapiAdmin v3.4.1 的 `backend/` 落盘而来（只读基线见 `upstream/fastapiadmin-v3.4.1/backend/`），
-> 已裁剪 `app/modules/{ai,generator,ops,task}`、`app/plugin/module_example`、`app/core/ap_scheduler.py` 与代码生成模板；
-> 保留的 `app/modules/{system,monitor,common}` 与上游逐字节一致。迁移计划见 `.superpowers/plans/2026-12-11-fa-migration.md`。
+> **基线说明**：本目录由 FastapiAdmin v3.4.1 的 `backend/` 落盘而来，已裁剪 `app/modules/{ai,generator,ops,task}`、
+> `app/plugin/module_example`、`app/core/ap_scheduler.py` 与代码生成模板；保留的 `app/modules/{system,monitor,common}`
+> 与上游逐字节一致，OV 业务以 `app/plugin/module_ov_*` 插件形式挂载（`module_ov_tenant/user/credential/browse/overview/audit`
+> 六业务域 + `module_ov_openviking` OV HTTP 客户端基座）。迁移方案见 `docs/superpowers/plans/2026-12-11-fastapiadmin-migration.md`。
 >
-> 下文为上游文档原文：其中涉及 AI / 代码生成 / 运维工具 / 定时任务 / APScheduler / 对象存储 / 演示站点的章节均已不适用，
-> 数据库仅支持 PostgreSQL（生产）与 SQLite（开发/单测）。**配置项与启动校验以
-> [`env/.env.example`](env/.env.example) 和 [`app/config/validation.py`](app/config/validation.py) 为准。**
+> 下文已按本项目实际情况修订：AI / 代码生成 / 运维工具 / 定时任务（APScheduler）/ 对象存储 / 演示站点章节均不适用；
+> 数据库支持 PostgreSQL（生产，配 pgvector 实例分库）与 SQLite（开发/单测），Redis 承担会话/缓存。
+> **配置项与启动校验以 [`env/.env.example`](env/.env.example) 和 [`app/config/validation.py`](app/config/validation.py) 为准。**
 
 基于 FastAPI 框架构建的企业级后端架构，为前端 Vue3 管理系统提供完整的 API 服务支持。
 
@@ -16,14 +17,19 @@
 
 | 技术 | 版本 | 说明 |
 |------|------|------|
-| FastAPI | 0.138.2 | 现代 Web 框架 |
-| SQLAlchemy | 2.0.51 | ORM 框架 |
+| FastapiAdmin 基座 | v3.4.1 | 保留 `modules/{system,monitor,common}`，OV 业务走 `app/plugin/` |
+| FastAPI | 0.138.2 | 现代 Web 框架（`app:create_app --factory`） |
+| SQLAlchemy | 2.0.51 | ORM 框架（async） |
 | Alembic | 1.18.4 | 数据库迁移工具 |
 | Pydantic | 2.12.5+ | 数据验证与序列化 |
-| APScheduler | 3.11.0 | 定时任务调度 |
-| redis-py | 7.1.0 | 缓存与会话存储 |
+| redis-py | 7.1.0 | 会话/缓存存储（FA DB1 + `ov_dash:` 键前缀） |
 | Uvicorn | 0.49.0 | ASGI 服务器 |
-| Python | 3.12+ | 运行环境 |
+| PostgreSQL 驱动 | asyncpg 0.31.0 / psycopg 3.3.2 | 异步（`ASYNC_DB_URI`）与同步（`DB_URI`） |
+| SQLite 驱动 | aiosqlite 0.22.1 | 开发/单测默认库 |
+| httpx | 0.28.1 | OV 对接与测试 |
+| cryptography | 50.0.0 | Fernet 加密（`OV_CRYPTO_SECRET`）：OV 用户 key 留存 |
+| Python | >=3.12 | 运行环境（见 `pyproject.toml`） |
+| pytest / ruff | 9.0.2 / 0.14.13 | 测试与静态检查（uv dev 组） |
 
 ## 项目结构
 
@@ -32,27 +38,33 @@ backend/
 ├── app/                     # 项目核心代码
 │   ├── alembic/             # 数据库迁移管理
 │   ├── api/                 # 路由装配层（routers.py 按域分组聚合各模块路由）
-│   ├── modules/             # 业务模块层（按业务域竖切）
-│   │   ├── system/          #   系统管理
-│   │   ├── monitor/         #   系统监控
-│   │   ├── task/            #   定时任务（cronjob）+ 存储传输（storage）
-│   │   ├── generator/       #   代码生成
-│   │   ├── ai/              #   AI 功能
+│   ├── modules/             # FA 基座模块（保留上游三模块）
+│   │   ├── system/          #   系统管理（用户/角色/菜单/部门/字典/日志等）
+│   │   ├── monitor/         #   系统监控（在线用户/服务器/缓存/操作日志）
 │   │   └── common/          #   文件上传 / 公共能力
-│   ├── common/              # 公共组件（常量、枚举、响应封装）
-│   ├── config/              # 项目配置文件
-│   ├── core/                # 核心模块（数据库、中间件、安全）
-│   ├── plugin/              # 插件模块（二开目录）
-│   ├── scripts/             # 初始化脚本和数据
+│   ├── common/              # 公共组件（常量、枚举、FA 响应信封）
+│   ├── config/              # 配置加载与启动校验（setting.py / validation.py）
+│   ├── core/                # 核心模块（数据库、Redis、安全、依赖注入、OV 身份桥接）
+│   ├── plugin/              # OV 二开插件（对账注册表 ov_rbac.py）
+│   │   ├── module_ov_tenant/     # 团队 = OV account
+│   │   ├── module_ov_user/       # OV 用户开通/角色/密钥 + FA↔OV 桥接
+│   │   ├── module_ov_credential/ # 我的凭证（揭示/复制/重签）
+│   │   ├── module_ov_browse/     # 数据看板 15 操作
+│   │   ├── module_ov_overview/   # 总览/observer/healthz
+│   │   ├── module_ov_audit/      # 平台审计 + OV 审计
+│   │   └── module_ov_openviking/ # OV HTTP 客户端基座（admin/data/system）
+│   ├── scripts/             # 初始化与搬迁脚本（含 legacy SQLite → PG 迁移工具）
 │   └── utils/               # 工具类（验证码、文件上传等）
-├── env/                     # 环境配置文件
+├── tests/                   # pytest（按 ov_* 域分组 + 双方言迁移回归）
+├── env/                     # 环境配置模板（.env.example → .env.dev/.env.prod）
 ├── logs/                    # 日志输出目录
 ├── sql/                     # SQL 初始化脚本
 ├── static/                  # 静态资源文件
 ├── main.py                  # CLI 入口（run 启动 / revision 生成迁移 / upgrade 应用迁移）
 ├── alembic.ini              # Alembic 迁移配置
-├── requirements.txt         # Python 依赖包
-└── pyproject.toml           # 项目配置（uv / ruff）
+├── requirements.txt         # 运行期依赖清单
+├── pyproject.toml           # 项目配置（uv / ruff / pytest）
+└── uv.lock                  # 锁定依赖（与 Docker 构建一致）
 ```
 
 ### 模块分层
@@ -75,15 +87,29 @@ modules/<模块>/<子域>/
 
 ### 环境要求
 
-- **Python**: 3.12+
-- **数据库**: MySQL 8.0+ / PostgreSQL 13+ / SQLite 3.x（连接串在 `env/.env.dev`）
-- **Redis**: 与 `.env.dev` 中配置一致
+- **Python**: >=3.12
+- **数据库**: PostgreSQL（生产，推荐 pgvector:pg16 实例，FA 主库 `openviking_dashboard` 与 OV 向量库 `openviking` 分库） / SQLite（开发、单测默认，连接配置在 `env/.env.dev`；双方言兼容）
+- **Redis**: 与 `.env.dev` 中配置一致（FA 默认 DB 1 + `ov_dash:` 前缀；与 OV 共用实例时 OV 用 DB 0）
 
 ### 第一次在本机跑起来
 
 1. 复制 `env/.env.example` → `env/.env.dev`，填写数据库、Redis 等（先在 DB 中建好空库）。
 2. 在 **`backend/` 目录下** 安装依赖：推荐 **`uv sync`**；或 `pip install -r requirements.txt`。
-3. **启动**：`uv run main.py run --env=dev`（或 `python main.py run --env=dev`）。**首次启动会自动初始化数据库表与基础数据**，一般**无需**先执行 `upgrade`。接口文档示例：`http://127.0.0.1:8001/docs`（端口见 `.env.dev` 中 `SERVER_PORT`）。
+3. **启动**：`uv run main.py run --env=dev`（或 `python main.py run --env=dev`）。**首次启动会自动初始化数据库表与基础数据**，一般**无需**先执行 `upgrade`。接口文档示例：`http://127.0.0.1:8001/docs`（端口见 `.env.dev` 中 `SERVER_PORT`，默认 8001）。
+
+### 测试命令
+
+```bash
+cd backend
+uv run pytest -q                         # 全量用例（含双方言迁移回归）
+uv run pytest -W error -q                # 零警告门禁
+uv run pytest -q tests/test_m3_migration_dialects.py   # SQLite 双方言迁移回归
+# PostgreSQL 方言复验（指向空的测试库）
+TEST_DB_TYPE=postgres TEST_DB_HOST=... TEST_DB_PORT=5432 \
+TEST_DB_USER=... TEST_DB_PASSWORD=... TEST_DB_NAME=... \
+uv run pytest -q tests/test_m3_migration_dialects.py
+uv run ruff check app/                   # 静态检查
+```
 
 ### 数据库迁移命令（模型变更时使用）
 
