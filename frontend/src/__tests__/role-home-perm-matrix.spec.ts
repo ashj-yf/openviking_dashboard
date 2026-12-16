@@ -72,10 +72,11 @@ beforeEach(() => {
   mocks.user = {};
 });
 
-describe("resolveRoleHomePath（现网 homePathFor 三档首页 parity）", () => {
+describe("resolveRoleHomePath（三档首页，DEC-060 修订）", () => {
   it.each([
     ["admin", "/tenants"],
-    ["team_admin", "/users"],
+    // DEC-060：OV 用户页入口撤下（/users 菜单行 hidden），team_admin 落点改为凭证页
+    ["team_admin", "/credentials"],
     ["user", "/credentials"],
     [undefined, "/credentials"],
     [null, "/credentials"],

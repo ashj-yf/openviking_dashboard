@@ -171,7 +171,8 @@ describe("未登录重定向（现网 AppRoutes.test #1）", () => {
 describe("三档角色登录后落到各自首页（现网 HomeRedirect → homePathFor）", () => {
   it.each([
     ["admin", "/tenants"],
-    ["team_admin", "/users"],
+    // DEC-060：OV 用户页入口撤下（hidden），team_admin 落点改为凭证页
+    ["team_admin", "/credentials"],
     ["user", "/credentials"],
   ])("role=%s 访问 / 落到角色首页 %s", async (role, expected) => {
     Auth.setTokens("test-access-token", "test-refresh-token", true);
@@ -325,7 +326,7 @@ describe("强制改密门禁对错误页不豁免（M12 评审裁决 d）", () =
 describe("menuStore 首页路径按角色解析（错误页「返回首页」与顶栏 toHome 的落点）", () => {
   it.each([
     ["admin", "/tenants"],
-    ["team_admin", "/users"],
+    ["team_admin", "/credentials"],  // DEC-060 修订
     ["user", "/credentials"],
   ])("setMenuList 后 role=%s 的 homePath 为 %s", (role, expected) => {
     setupRole(role);
