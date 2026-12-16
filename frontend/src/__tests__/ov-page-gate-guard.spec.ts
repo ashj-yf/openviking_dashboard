@@ -170,7 +170,8 @@ describe("未登录重定向（现网 AppRoutes.test #1）", () => {
 
 describe("三档角色登录后落到各自首页（现网 HomeRedirect → homePathFor）", () => {
   it.each([
-    ["admin", "/tenants"],
+    // DEC-061：OV 团队管理页入口撤下（/tenants hidden），admin 落点改为总览看板
+    ["admin", "/overview"],
     // DEC-060：OV 用户页入口撤下（hidden），team_admin 落点改为凭证页
     ["team_admin", "/credentials"],
     ["user", "/credentials"],
@@ -186,7 +187,7 @@ describe("三档角色登录后落到各自首页（现网 HomeRedirect → home
     expect(router.currentRoute.value.path).toBe(expected);
   });
 
-  it("已登录访问 /login 弹回角色首页（admin → /tenants；OV 身份未预加载时经 / 分支先加载再解析）", async () => {
+  it("已登录访问 /login 弹回角色首页（admin → /overview；OV 身份未预加载时经 / 分支先加载再解析）", async () => {
     Auth.setTokens("test-access-token", "test-refresh-token", true);
     mocks.getMe.mockResolvedValue(meResponse("admin"));
     const pinia = createPinia();
@@ -198,7 +199,7 @@ describe("三档角色登录后落到各自首页（现网 HomeRedirect → home
     await router.isReady();
 
     expect(mocks.getMe).toHaveBeenCalledTimes(1);
-    expect(router.currentRoute.value.path).toBe("/tenants");
+    expect(router.currentRoute.value.path).toBe("/overview");
   });
 
   it("OV 身份认证类加载失败（401）时放行 /login 停留，不循环重定向", async () => {
@@ -325,7 +326,7 @@ describe("强制改密门禁对错误页不豁免（M12 评审裁决 d）", () =
 
 describe("menuStore 首页路径按角色解析（错误页「返回首页」与顶栏 toHome 的落点）", () => {
   it.each([
-    ["admin", "/tenants"],
+    ["admin", "/overview"],  // DEC-061 修订
     ["team_admin", "/credentials"],  // DEC-060 修订
     ["user", "/credentials"],
   ])("setMenuList 后 role=%s 的 homePath 为 %s", (role, expected) => {

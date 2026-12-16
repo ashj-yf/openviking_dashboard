@@ -65,8 +65,9 @@ export const useMenuStore = defineStore(
     const setMenuList = (list: AppRouteRecord[]) => {
       const merged = mergeShellRoutesIntoMenu(list);
       menuList.value = merged;
-      // M15a.2 现网口径：首页路径按角色解析（admin → /tenants、team_admin → /users、
-      // user → /credentials），供顶栏 toHome、侧栏首页入口与错误页「返回首页」使用。
+      // M15a.2 现网口径：首页路径按角色解析（admin → /overview、team_admin →
+      // /credentials、user → /credentials；DEC-060 / DEC-061 修订），供顶栏 toHome、
+      // 侧栏首页入口与错误页「返回首页」使用。
       // 调用时点（守卫 handleDynamicRoutes）OV 身份已加载，role 必然可用。
       setHomePath(resolveRoleHomePath(useUserStore().ovMe?.role));
     };

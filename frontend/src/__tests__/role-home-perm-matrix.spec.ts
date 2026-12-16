@@ -72,9 +72,10 @@ beforeEach(() => {
   mocks.user = {};
 });
 
-describe("resolveRoleHomePath（三档首页，DEC-060 修订）", () => {
+describe("resolveRoleHomePath（三档首页，DEC-060 / DEC-061 修订）", () => {
   it.each([
-    ["admin", "/tenants"],
+    // DEC-061：OV 团队管理页入口撤下（/tenants 菜单行 hidden），admin 落点改为总览看板
+    ["admin", "/overview"],
     // DEC-060：OV 用户页入口撤下（/users 菜单行 hidden），team_admin 落点改为凭证页
     ["team_admin", "/credentials"],
     ["user", "/credentials"],

@@ -81,7 +81,9 @@ def test_single_head_and_down_revision_is_previous_head() -> None:
     assert len(heads) == 1, heads
     head = script.get_revision(heads[0])
     assert head.revision != _PREVIOUS_HEAD
-    assert head.down_revision == "c9d8e7f6a5b4"  # DEC-060 恢复/hidden 撤入口迁移接在链尾
+    assert head.down_revision == "e0d9c8b7a6f5"  # DEC-061 部门页恢复/团队入口撤下迁移接在链尾
+    e0d9 = script.get_revision("e0d9c8b7a6f5")
+    assert e0d9.down_revision == "c9d8e7f6a5b4"  # DEC-060 恢复/hidden 撤入口迁移接在 DEC-059 之后
     c9d8 = script.get_revision("c9d8e7f6a5b4")
     assert c9d8.down_revision == "b7c3e9f2a8d1"  # DEC-059 菜单收口迁移接在 DEC-058 之后
     b7c3 = script.get_revision("b7c3e9f2a8d1")

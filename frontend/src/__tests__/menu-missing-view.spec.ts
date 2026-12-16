@@ -212,11 +212,12 @@ describe("视图缺失的菜单节点静默丢弃 — 上游完整种子菜单",
     const result = await getMenuList(seed);
     const paths = flatten(result).map((menu) => menu.path);
 
-    // 保留的 6 个可复用系统页 + 监控在线用户页（M9.0 种子裁剪后 server / cache 行已不在种子中）
+    // 保留的 7 个可复用系统页 + 监控在线用户页（DEC-061 恢复部门管理页；M9.0 种子裁剪后 server / cache 行已不在种子中）
     for (const kept of [
       "/system/menu",
       "/system/dict",
       "/system/param",
+      "/system/dept",
       "/system/role",
       "/system/user",
       "/system/log",
@@ -225,8 +226,8 @@ describe("视图缺失的菜单节点静默丢弃 — 上游完整种子菜单",
       expect(paths, `应保留视图存在的页面 ${kept}`).toContain(kept);
     }
 
-    // 对账表 4.1 点名裁掉的系统子页
-    for (const gone of ["/system/dept", "/system/position", "/system/notice", "/system/ticket", "/system/version/list"]) {
+    // 对账表 4.1 点名裁掉的系统子页（/system/dept 已按 DEC-061 恢复，见上方保留集）
+    for (const gone of ["/system/position", "/system/notice", "/system/ticket", "/system/version/list"]) {
       expect(paths, `已裁剪的系统子页 ${gone} 不应出现`).not.toContain(gone);
     }
 

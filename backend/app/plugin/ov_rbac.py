@@ -11,6 +11,8 @@
 - **菜单行**（:data:`MENU_REGISTRY`）：19 个 ``ov:*`` 权限点 + ``/browse`` 目录行，
   绝对 ``route_path`` 是页面 / 目录行的唯一键（按钮行不带 route_path，按
   ``permission + 父行``识别）；``/tenants/:id`` 详情页不写菜单行（DEC-036）。
+  DEC-060 / DEC-061 将 ``/users``（OV 用户）与 ``/tenants``（团队管理）页行置
+  ``hidden=True``：侧栏不展示，路由 / 权限点 / 授权 / API 全链保留。
 - **端点 → 权限点矩阵**（:data:`ENDPOINT_PERMISSION_MATRIX`）：对账表 #10–#49 的
   42 个 ``P`` 操作（含 #3/#4 仅登录态的自助端点），路径为不带 ``/api/v1`` 前缀的
   实际路由路径（集合路由按 DEC-058 带尾斜杠）。
@@ -101,7 +103,8 @@ class OvMenuRow:
     #: 目录行必须带 redirect，否则所有用户的菜单树接口 400——/browse 指向首个子页。
     redirect: str | None = None
     #: 菜单行是否在侧栏隐藏（hidden 行仍注册路由与权限点，仅不出现在菜单树展示——
-    #: DEC-060：/users 页行置 True，入口撤下而 API/授权全链保留，恢复入口翻回标记即可）。
+    #: DEC-060：/users 页行置 True；DEC-061：/tenants 页行置 True，入口撤下而 API/授权
+    #: 全链保留，恢复入口翻回标记即可）。
     hidden: bool = False
     description: str = MENU_DESCRIPTION
 
@@ -141,7 +144,9 @@ def _row(
 MENU_REGISTRY: tuple[OvMenuRow, ...] = (
     _row("/overview", 2, "总览看板", "ov:overview:summary", "OvOverview", "ov/overview/index", "ri:dashboard-3-line", 1, None),
     _row(None, 3, "OV 观测", "ov:overview:observer", None, None, None, 1, "/overview"),
-    _row("/tenants", 2, "团队管理", "ov:tenant:query", "OvTenant", "ov/tenant/index", "ri:team-line", 2, None),
+    # DEC-061：团队管理入口撤下——FA 部门管理页恢复为主入口，OV 团队管理页行 hidden=True
+    # （侧栏不展示；路由/权限点/授权/API 全链保留，恢复入口将 hidden 翻回 False 即可）。
+    _row("/tenants", 2, "团队管理", "ov:tenant:query", "OvTenant", "ov/tenant/index", "ri:team-line", 2, None, hidden=True),
     _row(None, 3, "新建团队", "ov:tenant:create", None, None, None, 1, "/tenants"),
     _row(None, 3, "编辑团队", "ov:tenant:update", None, None, None, 2, "/tenants"),
     _row(None, 3, "删除团队", "ov:tenant:delete", None, None, None, 3, "/tenants"),
