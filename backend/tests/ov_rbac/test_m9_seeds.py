@@ -43,6 +43,7 @@ def test_menu_seed_trimmed_to_retained_set() -> None:
         ("/system", "菜单管理", "menu", "module_system/menu/index"),
         ("/system", "字典管理", "dict", "module_system/dict/index"),
         ("/system", "参数管理", "param", "module_system/params/index"),
+        ("/system", "部门管理", "dept", "module_system/dept/index"),
         ("/system", "角色管理", "role", "module_system/role/index"),
         ("/system", "用户管理", "user", "module_system/user/index"),
         ("/system", "日志管理", "log", "module_system/log/index"),
@@ -65,9 +66,8 @@ def test_menu_seed_trimmed_to_retained_set() -> None:
 
 
 def test_menu_seed_pruned_rows_removed() -> None:
-    """被裁剪的页面 / 目录不得残留。"""
+    """被裁剪的页面 / 目录不得残留（DEC-061：部门管理已随 FA 部门页恢复而移出该集合）。"""
     removed_route_paths = {
-        "dept",
         "position",
         "notice",
         "ticket",

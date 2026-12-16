@@ -1,7 +1,7 @@
 """菜单权限种子回归测试。
 
 M9（DEC-044 / DEC-044a）把种子裁剪到保留集：系统管理（用户 / 角色 / 菜单 / 字典 /
-参数 / 日志）与监控管理（在线用户）。本文件随裁剪同步修订断言：
+参数 / 部门 / 日志）与监控管理（在线用户）。本文件随裁剪同步修订断言：
 
 - 公共文件权限按钮挂在保留的日志管理页下，必须仍可分配；
 - 保留页面的详情 / 查询权限仍在种子中；
@@ -32,11 +32,12 @@ def test_common_file_permissions_are_assignable() -> None:
 
 def test_detail_permissions_exist() -> None:
     """detail 按钮权限点存在性。DEC-060：FA 自带成员管理页恢复为种子保留行，
-    user:detail 权限点随子树恢复。"""
+    user:detail 权限点随子树恢复；DEC-061：部门管理页恢复，dept:detail 随子树恢复。"""
     permissions = _permissions()
     assert "module_system:log:detail" in permissions
     assert "module_system:user:detail" in permissions
     assert "module_system:menu:detail" in permissions
+    assert "module_system:dept:detail" in permissions
 
 
 def test_pruned_module_permissions_removed() -> None:

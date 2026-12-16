@@ -145,6 +145,35 @@ def test_sync_repairs_structural_fields(synced_env: ModuleEnv) -> None:
     assert _run(_read()) == "ov:credential:view"
 
 
+def test_sync_hides_ov_entries_and_repairs_hidden(synced_env: ModuleEnv) -> None:
+    """DEC-060 / DEC-061：/users 与 /tenants 入口撤下（hidden=True），hidden 被改动后对账修复。"""
+
+    async def _hidden() -> dict[str, bool]:
+        async with synced_env.session_factory() as db:
+            rows = (
+                await db.execute(
+                    select(MenuModel.route_path, MenuModel.hidden).where(
+                        MenuModel.type == 2, MenuModel.route_path.in_(("/users", "/tenants"))
+                    )
+                )
+            ).all()
+            return dict(rows)
+
+    assert _run(_hidden()) == {"/users": True, "/tenants": True}
+
+    async def _unhide_tenants() -> None:
+        async with synced_env.session_factory() as db, db.begin():
+            row = (
+                await db.execute(select(MenuModel).where(MenuModel.route_path == "/tenants", MenuModel.type == 2))
+            ).scalars().one()
+            row.hidden = False
+
+    _run(_unhide_tenants())
+    report = _run(_run_sync(synced_env))
+    assert report.menus_repaired == 1
+    assert _run(_hidden()) == {"/users": True, "/tenants": True}
+
+
 def test_sync_keeps_admin_granted_links(synced_env: ModuleEnv) -> None:
     """管理员多授的权限不丢：手动给 ov_user 加 /tenants 行授权，对账后仍在。"""
 
