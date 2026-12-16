@@ -52,11 +52,11 @@ def test_create_app_routes_retained_and_pruned() -> None:
         leaked = [p for p in paths if p.startswith(pruned_prefix)]
         assert not leaked, f"检测到已裁剪路由残留 ({pruned_prefix}): {leaked}"
 
-    # DEC-059 挂载层收口：dept 整体摘挂；UserRouter 匿名端点（register/forget）摘除
-    dept_leaked = [p for p in paths if "/dept" in p]
-    assert not dept_leaked, f"检测到已摘挂的部门路由残留: {dept_leaked}"
+    # DEC-059 挂载层收口（DEC-060 修订）：UserRouter 匿名端点（register/forget）摘除；
+    # DeptRouter 恢复挂载（FA 自带成员管理页部门树的数据源，DEC-044a 部门菜单行仍无）
     for stripped_path in ("/system/user/register", "/system/user/password/forget"):
         assert stripped_path not in paths, f"匿名端点未摘除: {stripped_path}"
+    assert "/system/dept/tree" in paths, "部门树接口应随 DEC-060 恢复挂载"
     # 有用的用户端点仍在挂载（契约快照引用 /system/user/current/info）
     assert "/system/user/current/info" in paths
 

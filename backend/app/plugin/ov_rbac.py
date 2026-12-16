@@ -15,8 +15,9 @@
   42 个 ``P`` 操作（含 #3/#4 仅登录态的自助端点），路径为不带 ``/api/v1`` 前缀的
   实际路由路径（集合路由按 DEC-058 带尾斜杠）。
 
-:func:`sync_ov_rbac` 按 DEC-037 在应用启动时对账：只补不删、只修三个结构字段
-（``permission`` / ``type`` / ``parent_id``），管理员在界面上的调整不会被覆盖。
+:func:`sync_ov_rbac` 按 DEC-037 在应用启动时对账：只补不删、只修四个结构字段
+（``permission`` / ``type`` / ``parent_id`` / ``hidden``，后者为 DEC-060 增补），管理员在界
+面上的其余调整不会被覆盖。
 """
 
 from dataclasses import dataclass
@@ -99,6 +100,9 @@ class OvMenuRow:
     #: FA 的菜单读路径校验（app/core/validator.py::menu_request_validator）要求 type=1 的
     #: 目录行必须带 redirect，否则所有用户的菜单树接口 400——/browse 指向首个子页。
     redirect: str | None = None
+    #: 菜单行是否在侧栏隐藏（hidden 行仍注册路由与权限点，仅不出现在菜单树展示——
+    #: DEC-060：/users 页行置 True，入口撤下而 API/授权全链保留，恢复入口翻回标记即可）。
+    hidden: bool = False
     description: str = MENU_DESCRIPTION
 
 
@@ -113,6 +117,7 @@ def _row(
     order: int,
     parent: str | None,
     redirect: str | None = None,
+    hidden: bool = False,
 ) -> OvMenuRow:
     return OvMenuRow(
         route_path=route_path,
@@ -126,6 +131,7 @@ def _row(
         parent_route_path=parent,
         title=name,
         redirect=redirect,
+        hidden=hidden,
     )
 
 
@@ -140,7 +146,9 @@ MENU_REGISTRY: tuple[OvMenuRow, ...] = (
     _row(None, 3, "编辑团队", "ov:tenant:update", None, None, None, 2, "/tenants"),
     _row(None, 3, "删除团队", "ov:tenant:delete", None, None, None, 3, "/tenants"),
     _row(None, 3, "同步团队", "ov:tenant:sync", None, None, None, 4, "/tenants"),
-    _row("/users", 2, "OV 用户", "ov:user:query", "OvUser", "ov/user/index", "ri:user-settings-line", 3, None),
+    # DEC-060：入口撤下——页行 hidden=True（侧栏不展示；路由/权限点/授权保留，
+    # 恢复入口将 hidden 翻回 False 即可）。按钮行不显式展示，随页行 hidden 无碍。
+    _row("/users", 2, "OV 用户", "ov:user:query", "OvUser", "ov/user/index", "ri:user-settings-line", 3, None, hidden=True),
     _row(None, 3, "新建用户", "ov:user:create", None, None, None, 1, "/users"),
     _row(None, 3, "开通用户", "ov:user:provision", None, None, None, 2, "/users"),
     _row(None, 3, "变更角色", "ov:user:role", None, None, None, 3, "/users"),
@@ -276,9 +284,9 @@ async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
       （含 ``status``——管理员停用的角色保持停用）；
     - 菜单行：页面 / 目录行按「``route_path`` 相同且 ``type`` 相同，且父行为空或父行是
       注册表里的行」识别，按钮行按「``permission`` 相同且 ``type``=3 且父行是注册表行」
-      识别。不存在则整行创建；已存在的只修复 ``permission`` / ``type`` / ``parent_id``
-      三个结构字段，不覆盖 ``name`` / ``title`` / ``icon`` / ``order`` / ``route_name`` /
-      ``component_path`` / ``hidden`` / ``status``；
+      识别。不存在则整行创建；已存在的只修复 ``permission`` / ``type`` / ``parent_id`` /
+      ``hidden`` 四个结构字段，不覆盖 ``name`` / ``title`` / ``icon`` / ``order`` /
+      ``route_name`` / ``component_path`` / ``status``；
     - 授权：把每个角色「允许」的权限点所在行及其祖先目录行补进 ``sys_role_menus``
       （已存在则跳过），不删除任何已有授权；
     - 父行先于子行处理；整个函数在一个事务里完成（提交时机由调用方决定），重复执行幂等；
@@ -365,6 +373,7 @@ async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
                 order=spec.order,
                 parent_id=parent_id,
                 redirect=spec.redirect,
+                hidden=spec.hidden,
                 description=spec.description,
             )
             db.add(row)
@@ -384,11 +393,13 @@ async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
                 match.permission != spec.permission
                 or match.type != spec.type
                 or match.parent_id != expected_parent
+                or bool(match.hidden) != spec.hidden
             )
             if needs_repair:
                 match.permission = spec.permission
                 match.type = spec.type
                 match.parent_id = expected_parent
+                match.hidden = spec.hidden
                 menus_repaired += 1
 
     # 不属于注册表的 ov: 行：只告警不删除

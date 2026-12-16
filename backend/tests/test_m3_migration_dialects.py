@@ -40,13 +40,14 @@ from app.core.database import create_sync_engine
 _REPO_ROOT = BASE_DIR.parent
 _UPSTREAM_VERSION_DIR = _REPO_ROOT / "upstream" / "fastapiadmin-v3.4.1" / "backend" / "app" / "alembic" / "versions"
 _ENV_PY = BASE_DIR / "app" / "alembic" / "env.py"
-# 基座随库保留的两条上游迁移（DEC-042a）+ OV 域迁移（DEC-029 首条 + DEC-058 修复轮 name 放宽
-# + DEC-059 系统管理菜单收口数据迁移）
+# 基座随库保留的两条上游迁移（DEC-042a）+ OV 域迁移（DEC-029 首条 + DEC-058 name 放宽
+# + DEC-059 菜单收口 + DEC-060 恢复/hidden 撤入口）
 _UPSTREAM_REVISION_FILES = ("2026_10_22_2240_e082c18b2f01.py", "2026_11_03_0900_a1b2c3d4e5f6.py")
 OV_DOMAIN_REVISION_FILES = (
     "ac480ef73985_ov_domain_base.py",
     "b7c3e9f2a8d1_widen_sys_user_name.py",
     "2026_12_16_1000_c9d8e7f6a5b4.py",
+    "2026_12_16_1200_e0d9c8b7a6f5.py",
 )
 # M2 为通过 ruff 门禁做过的机械修复（UP007 / UP035），逐条如下；除此之外两条迁移必须与上游整文件一致。
 # 每项为 (上游原文, 修复后, 出现次数)

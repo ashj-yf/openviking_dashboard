@@ -44,6 +44,7 @@ def test_menu_seed_trimmed_to_retained_set() -> None:
         ("/system", "字典管理", "dict", "module_system/dict/index"),
         ("/system", "参数管理", "param", "module_system/params/index"),
         ("/system", "角色管理", "role", "module_system/role/index"),
+        ("/system", "用户管理", "user", "module_system/user/index"),
         ("/system", "日志管理", "log", "module_system/log/index"),
         ("/monitor", "在线用户", "online", "module_monitor/online/index"),
     ]
@@ -58,15 +59,14 @@ def test_menu_seed_trimmed_to_retained_set() -> None:
         # 页面必须仍在保留目录之下（route_path 是相对父目录的路径）
         assert route_path in {c.get("route_path") for c in roots[parent].get("children") or []}
         assert route_path in pages
-    # DEC-059：系统管理 redirect 收口到保留集首个子页（原 /system/dept 指向已裁页面，
-    # M9 报告曾记录该关切）；用户管理页自本裁定起下线（OV 用户页是账号生命周期唯一入口）
+    # DEC-059 收口 redirect 至保留集首个子页（原 /system/dept 指向已裁页面）；
+    # DEC-060 反转：用户管理页恢复为种子保留行（自带成员管理为主入口），redirect 不变
     assert roots["/system"].get("redirect") == "/system/menu"
 
 
 def test_menu_seed_pruned_rows_removed() -> None:
     """被裁剪的页面 / 目录不得残留。"""
     removed_route_paths = {
-        "user",
         "dept",
         "position",
         "notice",
