@@ -144,6 +144,25 @@ curl -s -X POST http://localhost:18080/api/v1/system/auth/login \
   全走 `cache.provider=redis`；Redis 开 AOF（everysec）；淘汰策略保持 `noeviction`
   （D4 禁 allkeys-*；OV 大规模生产要求 volatile-lru，单副本小栈 noeviction 更保守
   ——内存满宁可报错不静默驱逐）；
+
+### Redis 容量兜底与监控（D-05）
+
+- **容量兜底**：`redis.command` 以 `--maxmemory "${REDIS_MAXMEMORY:-512mb}"` 设定上限，
+  默认 `512mb`（宿主机 env / `.env.production.example` 的 `REDIS_MAXMEMORY=512mb` 可覆盖）；
+  512mb 只是默认兜底，可按宿主机内存与 OV 规模调高。
+- **容量隔离边界**：OV（DB 0）与 FA（DB 1 + `ov_dash:` 前缀）共用单实例，
+  **共用 DB0/DB1 逻辑隔离不等于容量隔离**——`maxmemory` 约束的是两库总量，
+  OV 队列/锁增长会挤占 FA 会话余量（反之亦然）。
+- **策略固定 `noeviction`**：禁止改成 `allkeys-*` 淘汰策略（allkeys 前缀淘汰会静默驱逐
+  OV 队列/锁或 FA 会话）；noeviction 下内存满时新写入会 OOM 报错而不是静默驱逐。
+- **监控命令与阈值**（排障/巡检走 `docker compose exec`，Redis 不发布宿主机端口）：
+  - `docker compose -f deploy/docker-compose.yml exec redis redis-cli -a "$REDIS_PASSWORD" info memory`
+    —— 看 `used_memory / maxmemory`，**`>75%` 告警、`>85%` 严重**；
+  - `docker compose -f deploy/docker-compose.yml exec redis redis-cli -a "$REDIS_PASSWORD" info stats`
+    —— 看 `evicted_keys`，应为 **0**（非 0 说明策略被改坏，出现静默驱逐）。
+- **扩容/拆分路径**：持续超阈值优先调高 `REDIS_MAXMEMORY`（确认宿主机余量）；
+  仍不够再按 `REDIS_HOST` 留口拆分独立实例（OV 与 FA 各用独立 Redis，配置侧已保留
+  `REDIS_HOST` 覆写位），拆分后各自独立设 `maxmemory` 与监控阈值。
 - 容器健康检查用 `/openapi.json` 而**不是** `/healthz`：`/healthz` 每次调用会对 OV
   发真实探针（配了 root key 时一次两个请求）；OV 已在本编排内、探针不构成外部压力，
   但低频原则保留该形态；`/healthz` 只作显式探活（人工/外部监控），不作高频健康检查；

@@ -51,6 +51,7 @@ services:
 
   # ==================== Redis（OV 与 FA 共用单实例，D4 裁决） ====================
   # FA 用 DB 1（REDIS_DB_NAME=1）+ ov_dash: 前缀，OV 侧逻辑用 DB 0——共用实例、逻辑隔离。
+  # 逻辑隔离不等于容量隔离：两库共用同一 maxmemory 上限，容量策略见下方 --maxmemory 与 README。
   redis:
     image: docker.m.daocloud.io/library/redis:7-alpine
     restart: unless-stopped
@@ -58,10 +59,12 @@ services:
       TZ: Asia/Shanghai
       REDIS_PASSWORD: "${REDIS_PASSWORD:?错误-请设置 REDIS_PASSWORD}"
     # compose 插值直填实际口令（exec 形式无 shell，不能用 $$ 环境引用；与 upstream 惯例一致）；
-    # --maxmemory-policy noeviction 显式落「禁 allkeys-*」红线（评审 M-1：不靠 Redis 默认值隐式满足）；
+    # --maxmemory：共享单实例容量兜底（默认 512mb，REDIS_MAXMEMORY 可调），可按宿主机内存与 OV 规模调高；
+    # 同时约束 OV DB0 与 FA DB1 两库总内存，满时按下方策略拒绝新写入而非静默驱逐。
+    # --maxmemory-policy noeviction 显式落「禁 allkeys 前缀淘汰策略」红线（评审 M-1：不靠 Redis 默认值隐式满足）；
     # --appendonly yes：OV 队列/锁迁入 redis 后按 OV 生产规范开 AOF
     # （appendfsync 默认 everysec，崩溃丢失窗口 ≈1s）
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory", "${REDIS_MAXMEMORY:-512mb}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
     volumes:
       - ./data/redis:/data
     healthcheck:
