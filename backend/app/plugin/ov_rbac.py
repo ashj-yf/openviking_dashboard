@@ -201,6 +201,18 @@ OV_USER_ALLOWED: frozenset[str] = frozenset({"ov:credential:view", "ov:browse:vi
 
 assert OV_TEAM_ADMIN_ALLOWED <= ALL_PERMISSIONS and OV_USER_ALLOWED <= ALL_PERMISSIONS, "角色矩阵的权限点必须都在对账表 3.2 内"
 
+#: D-02：ov_team_admin 经 FA 用户管理页管理本团队成员所需的最小 FA 权限点（授权同步补）
+FA_TEAM_ADMIN_MENU_PERMISSIONS: frozenset[str] = frozenset(
+    {
+        "module_system:user:query",
+        "module_system:user:create",
+        "module_system:user:update",
+        "module_system:user:delete",
+        "module_system:user:patch",
+        "module_system:user:detail",
+    }
+)
+
 _ROLE_ALLOWED: dict[str, frozenset[str]] = {
     OVUserRole.TEAM_ADMIN: OV_TEAM_ADMIN_ALLOWED,
     OVUserRole.USER: OV_USER_ALLOWED,
@@ -273,6 +285,8 @@ class OVRbacSyncReport:
     links_added: int
     #: 软删除的同 code 角色行被复活（is_deleted 置回 False）的次数
     roles_revived: int = 0
+    #: D-02：为 ov_team_admin 追加的 FA 用户管理页最小授权（含 /system 目录祖先）条数
+    fa_links_added: int = 0
 
 
 def _registry_key(spec: OvMenuRow) -> tuple[str, str]:
@@ -306,6 +320,7 @@ async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
     menus_created = 0
     menus_repaired = 0
     links_added = 0
+    fa_links_added = 0
 
     # ---- 角色：只建缺的，已存在的不改任何字段；软删除行复活而非复用（授权不得落到不可见角色） ----
     # sys_role.code 全局唯一（含软删除行），「过滤软删除后重建同名行」会撞唯一约束；故对
@@ -443,16 +458,40 @@ async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
             if (role_id, menu_id) in existing_links:
                 continue
             db.add(RoleMenusModel(role_id=role_id, menu_id=menu_id))
+            existing_links.add((role_id, menu_id))
             links_added += 1
 
+    # ---- D-02：ov_team_admin 补 FA 用户管理页最小授权（匹配行 + 沿 parent_id 上溯目录） ----
+    team_admin_role_id = role_ids.get("ov_team_admin")
+    if team_admin_role_id is not None:
+        all_menus = (await db.execute(select(MenuModel))).scalars().all()
+        menu_by_id = {row.id: row for row in all_menus}
+        fa_target_ids: set[int] = set()
+        for row in all_menus:
+            if row.permission not in FA_TEAM_ADMIN_MENU_PERMISSIONS or row.type not in (2, 3):
+                continue
+            node: MenuModel | None = row
+            visited: set[int] = set()
+            while node is not None and node.id not in visited:
+                visited.add(node.id)
+                fa_target_ids.add(node.id)
+                node = menu_by_id.get(node.parent_id) if node.parent_id is not None else None
+        for menu_id in sorted(fa_target_ids):
+            if (team_admin_role_id, menu_id) in existing_links:
+                continue
+            db.add(RoleMenusModel(role_id=team_admin_role_id, menu_id=menu_id))
+            existing_links.add((team_admin_role_id, menu_id))
+            fa_links_added += 1
+
     logger.info(
-        "OV 权限对账完成：角色 +{}（{}），复活 {}，菜单 +{}，修复 {}，授权 +{}",
+        "OV 权限对账完成：角色 +{}（{}），复活 {}，菜单 +{}，修复 {}，授权 +{}，FA 授权 +{}",
         roles_created,
         "、".join(spec.code for spec in ov_roles_specs()),
         roles_revived,
         menus_created,
         menus_repaired,
         links_added,
+        fa_links_added,
     )
     return OVRbacSyncReport(
         roles_created=roles_created,
@@ -460,4 +499,5 @@ async def sync_ov_rbac(db: AsyncSession) -> OVRbacSyncReport:
         menus_repaired=menus_repaired,
         links_added=links_added,
         roles_revived=roles_revived,
+        fa_links_added=fa_links_added,
     )

@@ -9,7 +9,13 @@ from app.modules.system.auth.service import LoginService
 from app.modules.system.menu.model import MenuModel
 from app.modules.system.role.model import RoleMenusModel, RoleModel
 from app.modules.system.user.model import UserModel
-from app.plugin.ov_rbac import MENU_REGISTRY, OV_TEAM_ADMIN_ALLOWED, OV_USER_ALLOWED, sync_ov_rbac
+from app.plugin.ov_rbac import (
+    FA_TEAM_ADMIN_MENU_PERMISSIONS,
+    MENU_REGISTRY,
+    OV_TEAM_ADMIN_ALLOWED,
+    OV_USER_ALLOWED,
+    sync_ov_rbac,
+)
 from tests.ov_rbac.conftest import ModuleEnv, _login_raw, _make_accounts
 from tests.ov_rbac.test_m9_seeds import MENU_SEED, _walk
 
@@ -57,25 +63,33 @@ def test_sync_first_run_counts_and_links(seeded_env: ModuleEnv) -> None:
     assert report.menus_created == len(MENU_REGISTRY) == 23
     assert report.menus_repaired == 0
     assert report.links_added == 20
+    assert report.fa_links_added == 8
 
     grouped = _run(_links())
     team_admin = grouped.get(_TEAM_ADMIN_CODE, [])
     user = grouped.get(_USER_CODE, [])
-    assert len(team_admin) == 14, f"team_admin 授权行数期望 14，实际 {len(team_admin)}"
+    # D-02：team_admin 额外持有 FA 用户管理页最小授权 8 条（7 个权限行 + /system 目录祖先）
+    assert len(team_admin) == 22, f"team_admin 授权行数期望 22，实际 {len(team_admin)}"
     assert len(user) == 6, f"user 授权行数期望 6，实际 {len(user)}"
-    # team_admin：10 个「允许」权限点各落在对应行（browse:view ×4）+ /browse 目录行
+    # team_admin：10 个「允许」OV 权限点各落在对应行（browse:view ×4）+ /browse 目录行
     ta_permissions = {permission for permission, _ in team_admin if permission}
-    assert ta_permissions == set(OV_TEAM_ADMIN_ALLOWED)
+    ta_ov_permissions = {p for p in ta_permissions if p.startswith("ov:")}
+    ta_fa_permissions = {p for p in ta_permissions if not p.startswith("ov:")}
+    assert ta_ov_permissions == set(OV_TEAM_ADMIN_ALLOWED)
+    assert ta_fa_permissions == set(FA_TEAM_ADMIN_MENU_PERMISSIONS)
     assert sum(1 for permission, _ in team_admin if permission == "ov:browse:view") == 4
     assert (None, 1) in team_admin, "目录行 /browse 也必须授权（否则树里孤儿）"
-    # user：2 个「允许」权限点（browse:view ×4）+ /browse 目录行
+    # user：2 个「允许」权限点（browse:view ×4）+ /browse 目录行，不含任何 FA 权限
     user_permissions = {permission for permission, _ in user if permission}
-    assert user_permissions == set(OV_USER_ALLOWED)
+    user_ov_permissions = {p for p in user_permissions if p.startswith("ov:")}
+    user_fa_permissions = {p for p in user_permissions if not p.startswith("ov:")}
+    assert user_ov_permissions == set(OV_USER_ALLOWED)
+    assert user_fa_permissions == set()
     assert sum(1 for permission, _ in user if permission == "ov:browse:view") == 4
     assert (None, 1) in user
-    # 两个角色都不得拿到任何「禁止」权限点
-    assert not (ta_permissions - OV_TEAM_ADMIN_ALLOWED)
-    assert not (user_permissions - OV_USER_ALLOWED)
+    # 两个角色都不得拿到任何「禁止」OV 权限点
+    assert not (ta_ov_permissions - OV_TEAM_ADMIN_ALLOWED)
+    assert not (user_ov_permissions - OV_USER_ALLOWED)
 
 
 def test_sync_is_idempotent(synced_env: ModuleEnv) -> None:
@@ -99,9 +113,10 @@ def test_sync_is_idempotent(synced_env: ModuleEnv) -> None:
 
     report = _run(_run_sync(synced_env))
     assert (report.roles_created, report.roles_revived, report.menus_created, report.menus_repaired, report.links_added) == (0, 0, 0, 0, 0)
+    assert report.fa_links_added == 0
     menus, links = _run(_snapshot())
     assert menus == _seed_node_count() + 23
-    assert links == 20
+    assert links == 28
 
 
 def test_sync_preserves_admin_edits(synced_env: ModuleEnv) -> None:
@@ -287,8 +302,13 @@ def test_collect_permissions_matches_matrix_via_real_fa_path(synced_env: ModuleE
     result = _run(_collect())
     # 超管：权限点集合为空（is_superuser 由 AuthPermission 直通），矩阵按「全部允许」语义
     assert result["admin"] == set()
-    assert result["team_admin"] == set(OV_TEAM_ADMIN_ALLOWED)
-    assert result["user"] == set(OV_USER_ALLOWED)
+    team_admin_ov = {p for p in result["team_admin"] if p.startswith("ov:")}
+    team_admin_fa = {p for p in result["team_admin"] if not p.startswith("ov:")}
+    assert team_admin_ov == set(OV_TEAM_ADMIN_ALLOWED)
+    assert team_admin_fa == set(FA_TEAM_ADMIN_MENU_PERMISSIONS)
+    user_ov = {p for p in result["user"] if p.startswith("ov:")}
+    assert user_ov == set(OV_USER_ALLOWED)
+    assert {p for p in result["user"] if not p.startswith("ov:")} == set()
 
 
 def test_load_menus_tree_via_real_fa_path(synced_env: ModuleEnv) -> None:
@@ -327,6 +347,21 @@ def test_load_menus_tree_via_real_fa_path(synced_env: ModuleEnv) -> None:
         child["type"] == 2 and child["permission"] == "ov:browse:view" and not child["children"]
         for child in browse["children"]
     )
+
+
+def test_team_admin_can_access_fa_user_list_via_real_login(synced_env: ModuleEnv, accounts: dict) -> None:
+    """D-02：ov_team_admin 经启动对账获得 FA 用户管理页最小授权，真实登录访问列表 200（非权限点拒绝）。"""
+    resp = synced_env.client.get(
+        "/system/user/list",
+        params={"page_no": 1, "page_size": 10},
+        headers=accounts["team_admin_a_headers"],
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["success"] is True
+    assert body["msg"] == "查询用户成功"
+    # 团队隔离：团队 A 的 team_admin 只看到本团队用户
+    assert all(item["tenant_id"] == accounts["tenant_a_id"] for item in body["data"]["items"])
 
 
 def test_sync_does_not_reuse_soft_deleted_role(synced_env: ModuleEnv) -> None:

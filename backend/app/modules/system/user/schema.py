@@ -1,4 +1,5 @@
 import re
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import (
@@ -121,8 +122,8 @@ class ResetPasswordSchema(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password(cls, value: str):
-        """校验新密码：长度与复杂度"""
-        return password_validator(value, label="新密码")
+        """校验新密码：仅长度（复杂度由 OV 桥接层 reset_password 校验并返回 400）"""
+        return password_validator(value, check_strength=False, label="新密码")
 
 
 class UserCreateSchema(CurrentUserUpdateSchema):
@@ -137,6 +138,11 @@ class UserCreateSchema(CurrentUserUpdateSchema):
     dept_id: int | None = Field(default=None, description="部门ID")
     role_ids: list[int] | None = Field(default=[], description="角色ID列表")
     position_ids: list[int] | None = Field(default=[], description="岗位ID列表")
+    tenant_id: int | None = Field(default=None, description="所属团队ID（为空时不立即开通 OpenViking）")
+    ov_role: Literal["team_admin", "user"] | None = Field(default=None, description="OpenViking 侧角色（缺省 user）")
+    ov_user_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="OpenViking 侧用户ID")
+    seed: str | None = Field(default=None, min_length=1, max_length=256, description="OpenViking key 派生 seed")
+
     @field_validator("username")
     @classmethod
     def validate_username(cls, value: str | None):
@@ -195,6 +201,10 @@ class UserUpdateSchema(CurrentUserUpdateSchema):
     dept_id: int | None = Field(default=None, description="部门ID")
     role_ids: list[int] | None = Field(default=[], description="角色ID列表")
     position_ids: list[int] | None = Field(default=[], description="岗位ID列表")
+    tenant_id: int | None = Field(default=None, description="所属团队ID（仅未开通用户可补选以完成开通）")
+    ov_role: Literal["team_admin", "user"] | None = Field(default=None, description="OpenViking 侧角色")
+    ov_user_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="OpenViking 侧用户ID")
+    seed: str | None = Field(default=None, min_length=1, max_length=256, description="OpenViking key 派生 seed")
 
     @field_validator("password")
     @classmethod
@@ -235,6 +245,17 @@ class UserOutSchema(CoreUserSchema, BaseSchema, UserBySchema):
     dept_name: str | None = Field(default=None, description="部门名称")
     is_superuser: bool = Field(default=False, description="是否超管")
     last_login: DateTimeStr | None = Field(default=None, description="最后登录时间")
+    tenant_id: int | None = Field(default=None, description="所属团队ID")
+    tenant_name: str | None = Field(default=None, description="团队展示名（display_name 优先，否则 account_id）")
+    account_id: str | None = Field(default=None, description="OpenViking 账户ID")
+    ov_user_id: str | None = Field(default=None, description="OpenViking 侧用户ID")
+    ov_role: str | None = Field(default=None, description="OpenViking 侧角色（admin/user）")
+    dashboard_role: str = Field(default="user", description="看板派生角色（admin/team_admin/user）")
+    ov_provisioned: bool = Field(default=False, description="是否已开通 OpenViking")
+    has_ov_key: bool = Field(default=False, description="是否持有 OpenViking 用户 key（仅布尔位，不返回密文/明文）")
+    key_state: Literal["current", "pending"] = Field(default="pending", description="密钥状态（current/pending）")
+    must_change_password: bool = Field(default=False, description="是否须先修改初始密码")
+    is_env_admin: bool = Field(default=False, description="是否为 .env 配置的超管账号")
 
 
 class CurrentUserOutSchema(UserOutSchema):

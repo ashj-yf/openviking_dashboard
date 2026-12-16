@@ -1,13 +1,14 @@
 import urllib.parse
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, File, Path, Query, Security, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, Path, Query, Request, Security, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
+from redis.asyncio.client import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.response import ResponseSchema, StreamResponse, SuccessResponse
 from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema, PaginationQueryParam
-from app.core.dependencies import AuthPermission, db_getter, get_current_user
+from app.core.dependencies import AuthPermission, db_getter, get_current_user, redis_getter
 from app.core.logger import logger
 from app.core.router_class import OperationLogRoute
 from app.utils.common_util import bytes2file_response
@@ -27,6 +28,10 @@ from .schema import (
 from .service import UserService
 
 UserRouter = APIRouter(route_class=OperationLogRoute, prefix="/user", tags=["用户管理"])
+
+#: D-02 桥接层的请求来源 IP（控制器只做传参，OV 客户端在各桥接函数内按需惰性解析）
+def _client_ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
 
 
 @UserRouter.get("/current/info", summary="查询当前用户信息", response_model=ResponseSchema[CurrentUserOutSchema])
@@ -61,13 +66,17 @@ async def change_current_user_password_controller(
 
 @UserRouter.put("/password/reset/{id}", summary="重置用户密码", response_model=ResponseSchema[UserOutSchema])
 async def reset_password_controller(
+    request: Request,
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:user:update"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
     id: Annotated[int, Path(description="用户ID", ge=1)],
     data: Annotated[ResetPasswordSchema, Body(description="重置用户密码参数")],
 ) -> JSONResponse:
-    data.id = id
-    result_dict: UserOutSchema = await UserService(auth, db).reset_password(data=data)
+    from app.plugin.module_ov_user import fa_bridge
+
+    result_dict: UserOutSchema = await fa_bridge.reset_password(
+        request, auth, db, id, data.password, ip=_client_ip(request)
+    )
     return SuccessResponse(data=result_dict, msg="重置密码成功")
 
 
@@ -99,7 +108,11 @@ async def get_user_list_controller(
     page: Annotated[PaginationQueryParam, Depends()],
     search: Annotated[UserQueryParam, Query()],
 ) -> JSONResponse:
-    result_dict: PageResultSchema[UserOutSchema] = await UserService(auth, db).page(
+    from app.plugin.module_ov_user import fa_bridge
+
+    result_dict: PageResultSchema[UserOutSchema] = await fa_bridge.page_users(
+        auth,
+        db,
         page_no=page.page_no,
         page_size=page.page_size,
         search=search,
@@ -114,48 +127,70 @@ async def get_user_detail_controller(
     db: Annotated[AsyncSession, Depends(db_getter)],
     id: Annotated[int, Path(description="用户ID", ge=1)],
 ) -> JSONResponse:
-    result_dict: UserOutSchema = await UserService(auth, db).detail(id=id)
+    from app.plugin.module_ov_user import fa_bridge
+
+    result_dict: UserOutSchema = await fa_bridge.get_user(auth, db, id)
     return SuccessResponse(data=result_dict, msg="获取用户详情成功")
 
 
 @UserRouter.post("/create", status_code=status.HTTP_201_CREATED, summary="创建用户", response_model=ResponseSchema[UserOutSchema])
 async def create_user_controller(
+    request: Request,
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:user:create"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     data: Annotated[UserCreateSchema, Body(description="创建用户参数")],
 ) -> JSONResponse:
-    result_dict: UserOutSchema = await UserService(auth, db).create(data=data)
-    return SuccessResponse(data=result_dict, msg="创建用户成功")
+    from app.plugin.module_ov_user import fa_bridge
+
+    result_dict: UserOutSchema = await fa_bridge.create_user(
+        request, auth, db, data, ip=_client_ip(request), redis=redis
+    )
+    return SuccessResponse(data=result_dict, msg="创建用户成功", status_code=status.HTTP_201_CREATED)
 
 
 @UserRouter.put("/update/{id}", summary="修改用户", response_model=ResponseSchema[UserOutSchema])
 async def update_user_controller(
+    request: Request,
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:user:update"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     id: Annotated[int, Path(description="用户ID", ge=1)],
     data: Annotated[UserUpdateSchema, Body(description="修改用户参数")],
 ) -> JSONResponse:
-    result_dict: UserOutSchema = await UserService(auth, db).update(id=id, data=data)
+    from app.plugin.module_ov_user import fa_bridge
+
+    result_dict: UserOutSchema = await fa_bridge.update_user(
+        request, auth, db, id, data, ip=_client_ip(request), redis=redis
+    )
     return SuccessResponse(data=result_dict, msg="修改用户成功")
 
 
 @UserRouter.delete("/delete", summary="删除用户", response_model=ResponseSchema[None])
 async def delete_user_controller(
+    request: Request,
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:user:delete"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     ids: Annotated[list[int], Body(description="ID列表")],
 ) -> JSONResponse:
-    await UserService(auth, db).delete(ids=ids)
+    from app.plugin.module_ov_user import fa_bridge
+
+    await fa_bridge.delete_users(request, auth, db, ids, redis=redis, ip=_client_ip(request))
     return SuccessResponse(msg="删除用户成功")
 
 
 @UserRouter.patch("/status/batch", summary="批量修改用户状态", response_model=ResponseSchema[None])
 async def batch_set_available_user_controller(
+    request: Request,
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:user:patch"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     data: Annotated[BatchSetAvailable, Body(description="状态设置")],
 ) -> JSONResponse:
-    await UserService(auth, db).set_available(data=data)
+    from app.plugin.module_ov_user import fa_bridge
+
+    await fa_bridge.batch_set_status(auth, db, data, redis=redis, ip=_client_ip(request))
     return SuccessResponse(msg="批量修改用户状态成功")
 
 
